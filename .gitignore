@@ -1,0 +1,85 @@
+# ==============================================================================
+# Un BookStep Decoupled Monorepo - Git Ignore Rules
+# ==============================================================================
+
+# Node Modules & Package Manager artifacts
+node_modules/
+*/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Next.js Build Output (Client)
+client/.next/
+client/out/
+.next/
+out/
+
+# TypeScript Build Output (Server & Client)
+dist/
+server/dist/
+*.tsbuildinfo
+*/tsconfig.tsbuildinfo
+next-env.d.ts
+client/next-env.d.ts
+
+# Environment & Secret Configurations (Never commit real credentials)
+.env
+.env.*
+!.env.example
+client/.env
+client/.env.local
+client/.env.*.local
+client/.env.production
+!client/.env.example
+!client/.env.production.example
+server/.env
+server/.env.*
+!server/.env.example
+!server/.env.production.example
+
+# Local SQLite databases (legacy / client fallback)
+/data/*.db
+/data/*.db-journal
+/data/*.db-wal
+/data/*.db-shm
+client/data/*.db
+client/data/*.db-journal
+client/data/*.db-wal
+client/data/*.db-shm
+*.db
+*.db.gz
+*.tar.gz
+
+# Database backups and dumps
+/data/backups/
+/backups/
+client/data/backups/
+dump/
+server/data/
+*.wt
+mongod.lock
+*.backup
+
+# OS-Specific Files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# IDE & Editor Settings
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs, Coverage & Caches
+logs/
+*.log
+coverage/
+.turbo/
+.cache/

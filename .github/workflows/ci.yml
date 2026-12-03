@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main, feat/*]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    # A real MongoDB for the sign-up / mentor-application tests (server/tests/otp.integration.test.ts).
+    # They create and drop their own throw-away database, and skip themselves when none is reachable.
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build client and server
+        run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:5001/api/v1
+          NEXT_PUBLIC_SITE_URL: http://localhost:3000
+
+      - name: Run tests
+        run: npm test
+        env:
+          # The server refuses to start without these values, so give it harmless ones.
+          # The database tests ignore MONGODB_URI and use their own temporary database on this server.
+          NODE_ENV: test
+          MONGODB_URI: mongodb://127.0.0.1:27017/unbookstep_test
+          # Fail (do not skip) the database-backed tests if the MongoDB service is not reachable.
+          REQUIRE_MONGODB: "true"

@@ -1,0 +1,21 @@
+import { Router } from "express";
+import { CommunityController } from "../controllers/community.controller.js";
+import { authenticate } from "../middlewares/authenticate.js";
+import { requireCsrf } from "../middlewares/csrf.js";
+import { publicWriteRateLimit } from "../middlewares/rate-limit.js";
+import { validate } from "../middlewares/validate.js";
+import { postCreateSchema, postParamsSchema, postsQuerySchema, replyCreateSchema, replyParamsSchema, reviewCreateSchema, reviewsQuerySchema } from "../validators/community.validators.js";
+import { asyncHandler } from "../utils/async-handler.js";
+
+const router = Router();
+router.get("/posts", validate({ query: postsQuerySchema }), asyncHandler(CommunityController.listPosts));
+router.post("/posts", authenticate, requireCsrf, publicWriteRateLimit, validate({ body: postCreateSchema }), asyncHandler(CommunityController.createPost));
+router.get("/posts/:postId", validate({ params: postParamsSchema }), asyncHandler(CommunityController.getPost));
+router.delete("/posts/:postId", authenticate, requireCsrf, publicWriteRateLimit, validate({ params: postParamsSchema }), asyncHandler(CommunityController.deletePost));
+router.post("/posts/:postId/replies", authenticate, requireCsrf, publicWriteRateLimit, validate({ params: postParamsSchema, body: replyCreateSchema }), asyncHandler(CommunityController.createReply));
+router.delete("/replies/:replyId", authenticate, requireCsrf, publicWriteRateLimit, validate({ params: replyParamsSchema }), asyncHandler(CommunityController.deleteReply));
+router.post("/replies/:replyId/accept", authenticate, requireCsrf, publicWriteRateLimit, validate({ params: replyParamsSchema }), asyncHandler(CommunityController.acceptReply));
+router.get("/reviews", validate({ query: reviewsQuerySchema }), asyncHandler(CommunityController.listReviews));
+router.post("/reviews", authenticate, requireCsrf, publicWriteRateLimit, validate({ body: reviewCreateSchema }), asyncHandler(CommunityController.createReview));
+router.get("/community/me", authenticate, asyncHandler(CommunityController.profile));
+export default router;
