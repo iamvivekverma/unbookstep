@@ -1,4 +1,4 @@
-# Un BookStep Target Architecture
+# Un BookStep Architecture
 
 ## Scope and boundary
 
