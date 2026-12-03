@@ -1,7 +1,7 @@
 {
   "name": "unbookstep-backend",
   "version": "1.0.0",
-  "description": "High-Security Decoupled MERN Backend API for Un BookStep Creator & Mentor Platform",
+  "description": "Backend API service for Un BookStep (Express, TypeScript, MongoDB, Redis)",
   "main": "src/server.ts",
   "scripts": {
     "dev": "tsx watch --exclude '../node_modules/**' --exclude 'node_modules/**' src/server.ts",
@@ -14,7 +14,9 @@
   },
   "keywords": [
     "unbookstep",
-    "mern",
+    "express",
+    "mongodb",
+    "redis",
     "backend",
     "api",
     "security",

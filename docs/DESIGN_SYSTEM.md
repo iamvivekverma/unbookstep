@@ -1,4 +1,4 @@
-# Design System — Apple Standard
+# Design System
 
 ## Tokens & Surfaces
 
@@ -11,7 +11,7 @@ Colors live at the top of `client/src/app/globals.css` in one `:root` (light) bl
 
 ## Buttons & Controls
 
-Every primary conversion action uses the Apple pill system (`border-radius: 980px`, `min-height: 44px`, `38px` for `.button-sm`, `30px` for `.button-xs`):
+Every primary conversion action uses a shared pill button system (`border-radius: 980px`, `min-height: 44px`, `38px` for `.button-sm`, `30px` for `.button-xs`):
 
 | Class | Use |
 | --- | --- |
@@ -40,7 +40,7 @@ Do not build one-off buttons with ad-hoc utility classes.
 
 ## Course Finishes & Reader
 
-- `client/src/lib/finishes.ts` assigns each course slug one curated Apple-calibrated finish (`FINISHES`), maintaining `>= 8:1` primary text contrast and `>= 4.5:1` secondary text contrast.
+- `client/src/lib/finishes.ts` defines the high-contrast card finish (`FINISH`) used across course cards, maintaining `>= 8:1` primary text contrast and `>= 4.5:1` secondary text contrast.
 - `CourseIndex.tsx` draws `CourseCard` on the home and `/courses` pages, with high-contrast `#0071E3` focus rings (dual-ring offset) visible across both light and dark finishes.
 - The course page (`.cv-bleed`) uses `finishStyle(slug)` and glass surfaces (`.cv-side`, `.cv-stage`), while the written lesson reader (`reader.css`) uses `@container reader` queries and flat hairline typography.
 

@@ -1,63 +1,63 @@
-# Un BookStep — Backend Architecture (Decoupled MERN Service)
+# Un BookStep — Backend API
 
-Production-grade Express + TypeScript + MongoDB API service powering the Un BookStep creator ecosystem.
+Express + TypeScript + MongoDB + Redis API service powering **Un BookStep**.
 
 ---
 
-## 1. Directory Structure
+## Directory Structure
 
-```
-backend/
+```text
+server/
 ├── src/
-│   ├── config/          # Environment variables & MongoDB connection
-│   ├── controllers/     # Business logic handlers (Auth, Mentors, Courses)
-│   ├── middlewares/     # JWT authentication, RBAC, Zod validation, error handling
-│   ├── models/          # MongoDB/Mongoose schemas (User, Mentor, Course, Application)
-│   ├── routes/          # Central Express router mounting /api/v1
-│   ├── services/        # Token issuance (RTR) & Email delivery service
-│   ├── app.ts           # Express configuration & security middleware
-│   └── server.ts        # Bootstrap, graceful shutdown & clustering
-├── .env.example         # Production & development environment template
-├── package.json         # Service dependencies & scripts
-└── tsconfig.json        # Strict TypeScript configuration
+│   ├── config/                 # Zod env validation, MongoDB, Redis, Pino logger & seeding
+│   ├── controllers/            # Request handlers (Auth, Courses, Community, Learning, Mentor, Admin, AI)
+│   ├── middlewares/            # Auth, CSRF, RBAC + admin guards, rate limiting, Zod validation, errors
+│   ├── models/                 # Mongoose schemas (User, Mentor, Course, Lesson, Community, AI, Reviews, etc.)
+│   ├── routes/                 # Central Express router mounted at /api/v1
+│   ├── services/               # Token rotation (RTR), email OTPs, courses, retrieval & LLM providers
+│   ├── scripts/                # Seed, lesson migration, sample-data audit & session revocation scripts
+│   ├── app.ts                  # Express app, Helmet, CORS & middleware pipeline
+│   └── server.ts               # Server startup & graceful shutdown
+├── .env.example                # Local development environment template
+├── .env.production.example     # Production environment template
+├── package.json                # Dependencies & scripts
+└── tsconfig.json               # TypeScript configuration
 ```
 
 ---
 
-## 2. Security Layering
+## Security Layers
 
-1. **Helmet Protections**: HTTP Strict Transport Security (HSTS), XSS Filter, DNS Prefetch control, Cross-Origin Resource Policy.
-2. **Dual-Token Authentication (Defense in Depth)**:
-   - 15-minute ephemeral Access Token (JWT).
-   - 7-day HttpOnly, SameSite=Lax, Secure Refresh Token.
-   - Refresh Token Rotation (RTR) with family revocation on reuse detection.
-3. **Role-Based Access Control (RBAC)**:
-   - `student`: Track courses, take quizzes, save notes.
-   - `mentor`: Manage playlists, curate syllabuses, view learner metrics.
-   - `admin`: Review mentor applications, approve/reject, system audit logs.
-4. **Resilient Data Layer**: MongoDB connection pool with replica set support for multi-document ACID transactions and automated health probes.
+1. **HTTP Security Headers**: Helmet configuration, strict origin allowlists (`CORS_ORIGINS`), and cache/robots controls on sensitive endpoints.
+2. **Dual-Token Authentication**:
+   - Short-lived JWT access tokens + 7-day `HttpOnly`, `SameSite=Lax` refresh cookies (`Secure` in production).
+   - Refresh Token Rotation (RTR) with token-family revocation on replay detection and CSRF verification for browser mutations.
+3. **Role-Based & Admin Access Control**:
+   - Roles: `student`, `mentor`, `admin`.
+   - `requireAdminAccess` enforces valid session, `admin` role, `ADMIN_EMAILS` allowlist membership, optional `ADMIN_ALLOWED_IPS`, and `adminRateLimit`.
+4. **Data & Rate Limiting**:
+   - MongoDB via Mongoose (replica set transactions supported for account deletion) and Redis-backed `express-rate-limit` stores with automatic in-memory fallback.
 
 ---
 
-## 3. Endpoints Overview
+## Key Endpoints (`/api/v1`)
 
 | Method | Endpoint | Access | Purpose |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/auth/register` | Public | Sign-up step 1: validate details and email a 6-digit code (nothing is saved) |
-| `POST` | `/api/v1/auth/register/verify` | Public | Sign-up step 2: the code creates the verified account and signs in |
-| `POST` | `/api/v1/auth/login` | Public | Account sign in with email and password |
-| `POST` | `/api/v1/auth/refresh` | Public (Cookie) | Rotate refresh token and issue new access token |
-| `POST` | `/api/v1/auth/logout` | Public | Invalidate refresh token cookie |
-| `GET` | `/api/v1/auth/me` | Authenticated | Fetch current user session profile |
-| `GET` | `/api/v1/mentors` | Public | List verified creators with student ratings & socials |
-| `GET` | `/api/v1/mentors/:slug` | Public | Get single mentor profile and curriculums |
-| `POST` | `/api/v1/mentors/apply/code` | Public | Mentor application step 1: validate the form and email a 6-digit code (nothing is saved) |
-| `POST` | `/api/v1/mentors/apply` | Public | Mentor application step 2: the form plus the code saves the application |
-| `GET` | `/api/v1/mentors/admin/applications` | Admin | Review pending creator applications |
-| `POST` | `/api/v1/mentors/admin/applications/:id/approve` | Admin | Approve mentor and dispatch Gmail notification |
-| `POST` | `/api/v1/mentors/admin/applications/:id/reject` | Admin | Reject mentor application |
-| `GET` | `/api/v1/courses` | Public | Course catalog filtered by format & language |
-| `GET` | `/api/v1/courses/:slug` | Public | Course details with lesson syllabus & mentor info |
-| `POST` | `/api/v1/courses` | Mentor/Admin | Create new course curriculum |
-| `GET` | `/api/v1/health/live` | Public | System liveness probe |
-| `GET` | `/api/v1/health/ready` | Public | Database & dependency readiness probe |
+| `POST` | `/auth/register` | Public | Sign-up step 1: validate input and email a 6-digit verification code |
+| `POST` | `/auth/register/verify` | Public | Sign-up step 2: verify code, create account, and sign in |
+| `POST` | `/auth/login` | Public | Sign in with email and password |
+| `POST` | `/auth/refresh` | Public (Cookie) | Rotate refresh token and issue a fresh access token |
+| `POST` | `/auth/logout` | Public | Revoke session and clear cookies |
+| `GET` | `/auth/me` | Authenticated | Current user profile and admin flag (`no-store`) |
+| `GET` | `/mentors` | Public | List active mentors and profiles |
+| `POST` | `/mentors/apply/code` | Public | Mentor application step 1: send 6-digit verification code |
+| `POST` | `/mentors/apply` | Public | Mentor application step 2: verify code and submit application |
+| `GET` | `/mentors/admin/applications` | Admin | List mentor applications |
+| `POST` | `/mentors/admin/applications/:id/approve` | Admin | Approve mentor application |
+| `POST` | `/mentors/admin/applications/:id/reject` | Admin | Reject mentor application |
+| `GET` | `/courses` | Public | Course catalog with format and language filtering |
+| `GET` | `/courses/:slug` | Public | Course details, syllabus, lessons, and mentor info |
+| `GET` | `/admin/courses` | Admin | Studio course listing and platform overview |
+| `GET` | `/health/live` | Public | Process liveness probe |
+| `GET` | `/health/ready` | Public | MongoDB connection readiness probe |

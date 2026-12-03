@@ -1,112 +1,106 @@
-# Un BookStep — Decoupled High-Security MERN Platform
+# Un BookStep
 
-An Apple-grade, high-security decoupled MERN architecture powering the **Un BookStep** Creator and Mentor Education Platform.
+**Un BookStep** is an open tech learning platform built with **Next.js 15, React 19, Tailwind CSS, Express, TypeScript, MongoDB, and Redis**.
 
-```
+It supports structured video courses, documentation-style written tutorials with saved progress, community discussions, mentor profiles and applications, student study tools, and an authenticated course studio.
+
+```text
 unbookstep/
-├── client/                     # Frontend Application (Next.js 15, React 19, Tailwind CSS)
-│   ├── .env.example            # Distinct Frontend Environment Template
-│   ├── .env.local              # Local Frontend Secrets & Public Configs
-│   ├── src/                    # Source Directory (Clean Architecture)
-│   │   ├── app/                # App Router Routes & Layouts
-│   │   ├── components/         # Apple-Design UI System (SF Pro, Frosted Glass)
-│   │   ├── lib/                # Client Helpers & Utilities
-│   │   └── middleware.ts       # CSP Nonces & Security Headers
-│   ├── package.json            # Frontend Dependencies & Scripts
-│   └── tsconfig.json           # Client TypeScript Configuration
+├── client/                         # Next.js 15 App Router frontend
+│   ├── .env.example                # Local client environment template
+│   ├── .env.production.example     # Production client environment template
+│   ├── public/                     # Fonts, icons, and static assets (incl. support QR)
+│   ├── src/
+│   │   ├── api/                    # Typed browser & SSR API clients
+│   │   ├── app/                    # Routes (courses, reader, community, mentor, contribute, admin, auth)
+│   │   ├── components/             # UI components, Markdown reader, Course Studio, AI assistant UI
+│   │   ├── lib/                    # Course/reader helpers, admin checks, utilities
+│   │   └── middleware.ts           # Per-request CSP nonces & stealth 404 gate for /admin
+│   └── tests/                      # Frontend unit & layout tests
 │
-├── server/                     # Backend API Service (Node.js, Express, TypeScript, MongoDB)
-│   ├── .env.example            # Distinct Backend Environment Template
-│   ├── .env                    # Local Backend Secrets & Database URIs
-│   ├── src/                    # Backend Source Architecture
-│   │   ├── config/             # DB & Validated Environment (Zod)
-│   │   ├── controllers/        # Express Route Controllers (Auth, Mentor, Course)
-│   │   ├── middlewares/        # Security Middlewares (JWT RTR, RBAC, Helmet, Zod)
-│   │   ├── models/             # MongoDB Mongoose Schemas (User, Mentor, Course)
-│   │   ├── routes/             # REST API Routes (/api/v1/...)
-│   │   ├── services/           # Token Rotation & Email Notification Services
-│   │   └── server.ts           # HTTP Express Application Entry Point
-│   ├── package.json            # Backend Dependencies & Scripts
-│   └── tsconfig.json           # Server TypeScript Configuration
+├── server/                         # Express + TypeScript API service
+│   ├── .env.example                # Local server environment template
+│   ├── .env.production.example     # Production server environment template
+│   ├── src/
+│   │   ├── config/                 # Zod env validation, MongoDB, Redis, logger, seed helpers
+│   │   ├── controllers/            # Request handlers (Auth, Courses, Community, Learning, Mentor, Admin, AI)
+│   │   ├── middlewares/            # Auth, CSRF, RBAC + admin IP/email allowlist, rate limits, Zod validation
+│   │   ├── models/                 # Mongoose schemas
+│   │   ├── routes/                 # Express routes mounted under /api/v1
+│   │   ├── services/               # Auth tokens, OTP email, courses, AI integration, moderation
+│   │   └── server.ts               # Server bootstrap & graceful shutdown
+│   └── tests/                      # Unit & MongoDB integration tests
 │
-├── package.json                # Root Monorepo Orchestration (Concurrently & Scripts)
-└── README.md                   # System Architecture Documentation
+├── docs/                           # Architecture, API, design system, operations & written tutorial docs
+├── .github/workflows/ci.yml        # GitHub Actions CI pipeline
+└── package.json                    # Monorepo scripts
 ```
 
 ---
 
-## Quick Start (Concurrent Dual-Server Development)
+## Local Development
 
-Both frontend and backend development servers run simultaneously using `concurrently` with formatted, color-coded logging:
+Install dependencies at the repository root (`npm ci` / `npm install`), copy `client/.env.example` to `client/.env.local` and `server/.env.example` to `server/.env`, then start both apps:
 
 ```bash
-# Run both Client (Port 3000) and Server (Port 5001) concurrently
+# Run frontend (http://localhost:3000) and API (http://localhost:5001) concurrently
 npm run dev
 ```
 
-### Dedicated Sub-project Commands
+### Sub-project Commands
 
 ```bash
-# Frontend Only (http://localhost:3000)
+# Client only
 npm run dev:client
 npm run build:client
 
-# Backend Only (http://localhost:5001)
+# Server only
 npm run dev:server
 npm run build:server
 
-# Build Entire Decoupled Stack
+# Build & start both
 npm run build
-
-# Start Production Cluster Concurrently
 npm run start
+
+# Lint & tests
+npm run lint
+npm test
 ```
 
-### Tests
+### Integration Tests (MongoDB)
+
+The sign-up, refresh-rotation, written-tutorial, and mentor-application tests in `server/tests/` run against a local MongoDB instance using temporary throw-away databases that are dropped automatically afterward (they never touch `server/.env`). If MongoDB is unavailable locally, integration tests skip unless `REQUIRE_MONGODB=true` is set.
 
 ```bash
-npm test            # server + client
+# Local MongoDB with replica set via Docker:
+docker compose up -d mongo
+npm test
 ```
 
-The sign-up and mentor-application tests (`server/tests/otp.integration.test.ts`) run against a **real MongoDB on your own machine** and use a temporary database that they delete afterwards. They never touch the database in `server/.env`. If no MongoDB is running locally they skip themselves. Start one with `mongod --dbpath ./server/data/db` and run `npm test` again. To include the account-deletion check, which needs transactions, start it as a replica set (`mongod --replSet rs0`, then `rs.initiate()`) and run `TEST_MONGODB_URI="mongodb://127.0.0.1:27017/unbookstep_test?replicaSet=rs0" npm test`.
-
-In development without SMTP configured, the 6-digit email code is printed in the API terminal (look for `"code":"123456"` next to `signup-otp`) instead of being emailed. Production refuses to start without SMTP.
+In development without SMTP credentials configured, 6-digit email verification codes are logged in the server terminal (`signup-otp`). In production, SMTP is required.
 
 ---
 
-## Distinct Environment Configurations
+## Architecture & Security Highlights
 
-In accordance with enterprise-grade micro-architecture standards, environment variables for `client` and `server` are strictly isolated:
-
-### 1. Frontend (`client/.env.local`)
-- `NEXT_PUBLIC_APP_NAME`: Platform display name (`Un BookStep`)
-- `NEXT_PUBLIC_SITE_URL`: Canonical client origin (`http://localhost:3000`)
-- `NEXT_PUBLIC_API_URL`: Backend REST API gateway (`http://localhost:5001/api/v1`)
-
-### 2. Backend (`server/.env`)
-- `PORT`: HTTP port (`5001`)
-- `API_PREFIX`: Gateway prefix (`/api/v1`)
-- `CORS_ORIGIN`: Allowed client origin (`http://localhost:3000`)
-- `COOKIE_SECRET`: HTTP-only cookie encryption secret
-- `JWT_ACCESS_SECRET`: Access token signing key
-- `MONGODB_URI`: MongoDB connection string (`mongodb://127.0.0.1:27017/unbookstep`)
+- **Minimalist Design System**: Clean typography, high-contrast light/dark themes, structured layout hierarchy, and uncluttered reading/watching interfaces. See [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
+- **Session & Auth Security**: Dual HttpOnly cookie JWT sessions (short-lived access tokens + rotating refresh tokens with reuse detection), CSRF validation, email OTP verification, and Google OAuth (plus optional Apple Sign-In support).
+- **Admin Isolation**: `/admin` and `/admin/ai` return `404` with `noindex, nofollow, noarchive` and `no-store` headers at the edge and server for unauthenticated or non-admin users, load studio code dynamically only for verified admins, and enforce `ADMIN_EMAILS`, role checks, rate limiting, and optional `ADMIN_ALLOWED_IPS` on the backend.
+- **Content Security Policy**: Per-request CSP nonces set in `client/src/middleware.ts`, strict Helmet headers, Zod request validation, and Redis-backed rate limiting (with in-memory fallback).
 
 ---
 
-## Security & Architecture Highlights
+## Written Tutorials & Migration
 
-1. **Authentication**: Dual HttpOnly cookie session (HS256 access and refresh tokens) with automatic token rotation, family revocation on replay, and CSRF protection.
-2. **MongoDB Schemas**: Strict Mongoose schemas with indexed querying for `User`, `Mentor`, `Course`, and `MentorApplication`.
-3. **Role-Based Access Control (RBAC)**: Fine-grained permissions matrix (`STUDENT`, `MENTOR`, `ADMIN`).
-4. **Apple & MacBook Design System**: Clean typography, refined spacing, frosted glass headers (`backdrop-blur-xl`), accessible contrast, and calm micro-interactions.
+Courses support both video playlists and multi-page written tutorials with table-of-contents navigation, syntax-highlighted code blocks, callouts, checklists, and reading-time estimates. See [docs/WRITTEN_TUTORIALS.md](docs/WRITTEN_TUTORIALS.md).
 
-## Written tutorials
-
-A course can be a **written tutorial**: no videos, each lesson an article, read page by page like documentation (contents on the left that can be hidden, "On this page" on the right, code with copy buttons, callouts, tables, progress). Authors write lessons in the admin studio with a Markdown editor and live preview, and can keep lessons as drafts. See [docs/WRITTEN_TUTORIALS.md](docs/WRITTEN_TUTORIALS.md).
-
-After deploying this version, give existing lessons a kind, an address and a reading time once:
+When upgrading existing lesson data, preview and apply the lesson migration script once:
 
 ```bash
 npm run migrate:lessons --prefix server            # preview
 npm run migrate:lessons --prefix server -- --apply
 ```
+
+## Deployment Templates
+
+Production environment keys are documented in [client/.env.production.example](client/.env.production.example) and [server/.env.production.example](server/.env.production.example). Never commit real `.env`, `.env.local`, or `.env.production` secrets.
