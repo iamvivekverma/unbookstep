@@ -38,6 +38,7 @@ test("pinned and sticky UI is positioned from the navbar zone, not from a guess"
   assert.match(rule(".ax {"), /var\(--nav-reserve\)/, "the admin chat page must start below the navbar");
   assert.match(rule(".sy-nav{"), /var\(--nav-reserve\)/, "the syllabus sidebar must stick below the navbar");
   assert.match(rule(".admin-course-list { position: sticky"), /var\(--nav-reserve\)/);
+  assert.doesNotMatch(rule(".admin-editor {"), /overflow:\s*hidden/, ".admin-editor must use overflow: clip so sticky toolbars keep working");
   assert.doesNotMatch(css, /\.sy-nav\{[^}]*top:\s*92px/, "no hand-guessed navbar offsets");
 });
 

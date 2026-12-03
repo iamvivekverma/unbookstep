@@ -69,14 +69,16 @@ const TOOLS: Tool[][] = [
  */
 export default function MarkdownEditor({ value, onChange, title, onSave, placeholder, textareaRef, invalid, describedBy, minHeight = 460 }: Props) {
   const ownRef = useRef<HTMLTextAreaElement | null>(null);
+  const editorRef = useRef<HTMLDivElement | null>(null);
   const ref = textareaRef ?? ownRef;
   const [view, setView] = useState<View>("write");
   const deferred = useDeferredValue(value);
   const groupId = useId();
 
-  // Wide screens start side by side. Narrow ones start with just the text box.
+  // Wide editor containers start side by side; narrower ones default to Write.
   useEffect(() => {
-    if (window.matchMedia("(min-width: 1180px)").matches) setView("split");
+    const width = editorRef.current?.clientWidth ?? window.innerWidth;
+    if (width >= 720) setView("split");
   }, []);
 
   const state = (): EditorState => {
@@ -132,7 +134,7 @@ export default function MarkdownEditor({ value, onChange, title, onSave, placeho
   const calloutOptions = Object.entries(CALLOUT_LABELS) as Array<[CalloutName, string]>;
 
   return (
-    <div className="studio-editor" data-view={view}>
+    <div className="studio-editor" data-view={view} ref={editorRef}>
       <div className="studio-toolbar" role="toolbar" aria-label="Formatting" aria-controls={`${groupId}-text`}>
         {TOOLS.map((group, index) => (
           <div className="studio-tool-group" key={index}>

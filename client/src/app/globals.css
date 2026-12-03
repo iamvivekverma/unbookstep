@@ -2148,7 +2148,7 @@ body {
   /* =====================================================================
      ADMIN / COURSE STUDIO (All text >= 12px)
      ===================================================================== */
-  .admin-page { min-height: calc(100svh - 54px); padding: 88px 20px 100px; }
+  .admin-page { min-height: calc(100svh - 54px); padding: 88px 20px 132px; }
   .admin-shell { width: min(1240px, 100%); margin: 0 auto; }
   .admin-header { display: flex; justify-content: space-between; gap: 40px; align-items: flex-end; padding: 45px 0 35px; border-bottom: 1px solid var(--line); }
   .admin-header h1 { margin-top: 10px; font-size: clamp(36px, 5vw, 60px); line-height: 1.05; }
@@ -2159,6 +2159,8 @@ body {
   .admin-toast-error { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--surface)); color: var(--danger); font-weight: 500; }
   .admin-toast-success { border-color: var(--line); background: var(--surface-2); color: var(--ink); }
   .admin-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 26px; margin-top: 26px; }
+  .admin-layout[data-editing="true"] { grid-template-columns: minmax(0, 1fr); }
+  .admin-layout[data-editing="true"] .admin-course-list { display: none; }
   .admin-course-list { height: fit-content; padding: 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); }
   .admin-list-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 8px 12px; color: var(--muted); font-size: 12px; font-weight: 600; }
   .admin-icon-button { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--ink); cursor: pointer; }
@@ -2169,7 +2171,7 @@ body {
   .admin-course-item small { color: var(--muted); font-size: 12px; }
   .admin-course-monogram { width: 34px; height: 34px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 10px; background: var(--neutral-button); color: var(--neutral-button-text); font-size: 12px; font-weight: 700; }
   .admin-muted, .admin-empty { padding: 28px 10px; color: var(--muted); font-size: 12px; }
-  .admin-editor { min-width: 0; border: 1px solid var(--line); border-radius: 20px; background: var(--bg); overflow: hidden; }
+  .admin-editor { min-width: 0; border: 1px solid var(--line); border-radius: 20px; background: var(--bg); overflow: clip; }
   .admin-editor-head, .admin-section-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 20px; align-items: center; padding: 25px 28px; border-bottom: 1px solid var(--line); }
   .admin-editor-head > div, .admin-section-head > div { min-width: 0; flex: 1 1 220px; }
   .admin-editor-head h2, .admin-section-head h3 { margin-top: 6px; font-size: 24px; letter-spacing: -0.02em; }

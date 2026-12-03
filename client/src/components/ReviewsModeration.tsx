@@ -80,7 +80,7 @@ export default function ReviewsModeration() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-2 border-b border-[var(--line-soft)] pb-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line-soft)] pb-3">
         {(["pending", "published", "all"] as const).map((tab) => (
           <button
             key={tab}

@@ -133,7 +133,7 @@ export default function MentorApplicationsManager() {
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex items-center gap-2 border-b border-[var(--line-soft)] pb-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line-soft)] pb-3">
         {(["all", "pending", "approved", "rejected"] as const).map((tab) => (
           <button
             key={tab}

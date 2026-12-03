@@ -69,7 +69,18 @@ const countWords = (text: string) => text.split(/\s+/).filter((word) => /[\p{L}\
 export default function LessonEditor({ course, lessons, lesson, newKind, onClose, onSaved }: Props) {
   const confirmDialog = useConfirm();
   const id = useId();
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const textRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    // Scroll the lesson editor cleanly below the fixed navbar if the user was scrolled down the course page.
+    if (rect.top < 76) {
+      el.scrollIntoView({ block: "start", behavior: "auto" });
+    }
+  }, []);
 
   const initial = useMemo(() => (lesson ? formFromLesson(lesson) : emptyLessonForm(newKind, lessons[lessons.length - 1]?.section ?? "")), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [form, setForm] = useState<LessonForm>(initial);
@@ -208,7 +219,7 @@ export default function LessonEditor({ course, lessons, lesson, newKind, onClose
   const canChooseKind = !lessonId && course.format === "both";
 
   return (
-    <div className="studio-lesson">
+    <div className="studio-lesson" ref={rootRef}>
       <header className="studio-bar">
         <button type="button" className="studio-back" onClick={close}>
           <span aria-hidden="true">←</span> Lessons

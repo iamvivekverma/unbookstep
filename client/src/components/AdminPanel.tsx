@@ -292,7 +292,7 @@ export default function AdminPanel({ adminEmail }: { adminEmail: string }) {
           ))}
         </div>
 
-        <div className="flex items-center gap-2 mb-6 border-b border-[var(--line-soft)] pb-4">
+        <div className="flex flex-wrap items-center gap-2 mt-6 mb-6 border-b border-[var(--line-soft)] pb-4">
           <button
             type="button"
             onClick={() => setAdminTab("courses")}
@@ -333,7 +333,7 @@ export default function AdminPanel({ adminEmail }: { adminEmail: string }) {
         ) : adminTab === "reviews" ? (
           <ReviewsModeration />
         ) : (
-          <div className="admin-layout">
+          <div className="admin-layout" data-editing={Boolean(editor && selected) || undefined}>
           <aside className="admin-course-list">
             <div className="admin-list-head">
               <span>Courses</span>
@@ -451,8 +451,8 @@ export default function AdminPanel({ adminEmail }: { adminEmail: string }) {
         </section>
       </div>
 
-      {/* Floating AI Button in Right Bottom Corner with Cute Face */}
-      <AiFloatingButton adminEmail={adminEmail} />
+      {/* Hide floating corner launcher during lesson editing so it never covers details fields */}
+      {!(editor && selected) ? <AiFloatingButton adminEmail={adminEmail} /> : null}
     </main>
   );
 }
