@@ -68,6 +68,7 @@ export default function AuthPanel({ variant, onAuthenticated, onNavigate, return
   const [notice, setNotice] = useState<AuthNotice | null>(initialNotice);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [codeLifetime, setCodeLifetime] = useState(10);
+  const [codeResent, setCodeResent] = useState(false);
   const codeInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -91,6 +92,7 @@ export default function AuthPanel({ variant, onAuthenticated, onNavigate, return
     setMode(next);
     setStep("details");
     setCode("");
+    setCodeResent(false);
     setErrors({});
     setNotice(null);
   };
@@ -175,14 +177,14 @@ export default function AuthPanel({ variant, onAuthenticated, onNavigate, return
       countdown.start(result.resendAfterSeconds);
       setCodeLifetime(result.expiresInMinutes);
       setCode("");
+      setCodeResent(resend);
       setStep("code");
-      if (resend) setNotice({ tone: "success", text: "A new 6-digit code is on its way. Enter the newest OTP code (earlier codes won't work)." });
     } catch (error) {
       if (errorCode(error) === "OTP_COOLDOWN") {
-        // We emailed a code moments ago, so go on to the code box instead of showing an error.
+        // A valid code was already sent moments ago; open the code step with its active countdown.
         countdown.start(retryAfter(error) ?? 30);
+        setCodeResent(false);
         setStep("code");
-        setNotice({ tone: "info", text: "We already sent a code a moment ago. Enter it below, or ask for another when the timer ends." });
       } else {
         handleError(error);
       }
@@ -238,9 +240,13 @@ export default function AuthPanel({ variant, onAuthenticated, onNavigate, return
       googleAvailable ? "Sign in with your email and password, or continue with Google." : "Sign in with your email and password."
     ) : step === "details" ? (
       "Enter your details and we'll email you a 6-digit code to verify your address."
+    ) : codeResent ? (
+      <>
+        A new 6-digit verification code has been sent to <strong className="font-semibold text-ink">{email.trim()}</strong>. Use the latest code — earlier codes are no longer valid.
+      </>
     ) : (
       <>
-        We sent a 6-digit code to <strong className="font-semibold text-ink">{email.trim()}</strong>. It works for {codeLifetime} minutes.
+        We sent a 6-digit verification code to <strong className="font-semibold text-ink">{email.trim()}</strong>. It expires in {codeLifetime} minutes.
       </>
     );
   const submitLabel =
@@ -256,7 +262,7 @@ export default function AuthPanel({ variant, onAuthenticated, onNavigate, return
     <div>
       {variant === "page" && <span className="text-xs font-semibold text-muted">Account access</span>}
       <Heading className={`${variant === "page" ? "mt-1.5 text-2xl sm:text-3xl" : "pr-8 text-[21px] sm:text-[22px]"} font-bold tracking-tight text-ink`}>{title}</Heading>
-      <p className="mt-2 text-sm leading-relaxed text-muted">{intro}</p>
+      <p className="mt-2 text-sm leading-relaxed text-muted" aria-live={step === "code" ? "polite" : undefined}>{intro}</p>
 
       {step === "details" &&
         (providers === null ? (
@@ -399,6 +405,7 @@ export default function AuthPanel({ variant, onAuthenticated, onNavigate, return
               onClick={() => {
                 setStep("details");
                 setCode("");
+                setCodeResent(false);
                 setErrors({});
                 setNotice(null);
               }}

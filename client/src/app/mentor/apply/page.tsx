@@ -30,7 +30,7 @@ export default function MentorApplyPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [alreadyApproved, setAlreadyApproved] = useState(false);
-  const [info, setInfo] = useState("");
+  const [codeResent, setCodeResent] = useState(false);
   const [step, setStep] = useState<"form" | "code" | "done">("form");
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState("");
@@ -75,7 +75,7 @@ export default function MentorApplyPage() {
     }
     setError("");
     setAlreadyApproved(false);
-    setInfo("");
+    if (!isResend) setCodeResent(false);
     setLoading(true);
 
     try {
@@ -85,10 +85,8 @@ export default function MentorApplyPage() {
       });
       setCodeLifetime(res.expiresInMinutes ?? 10);
       countdown.start(res.resendAfterSeconds ?? 60);
+      setCodeResent(isResend);
       setStep("code");
-      if (isResend) {
-        setInfo("A new 6-digit code has been emailed to you.");
-      }
     } catch (err) {
       const code = errorCode(err);
       if (code === "RATE_LIMITED" || code === "OTP_COOLDOWN" || code === "OTP_LIMIT") {
@@ -113,7 +111,6 @@ export default function MentorApplyPage() {
     setCodeError("");
     setError("");
     setAlreadyApproved(false);
-    setInfo("");
     setLoading(true);
 
     try {
@@ -200,8 +197,16 @@ export default function MentorApplyPage() {
               <MailCheck size={26} aria-hidden="true" />
             </div>
             <h2 className="text-2xl font-bold tracking-tight text-ink">Confirm your email</h2>
-            <p className="mx-auto mt-2 max-w-[460px] text-[15px] leading-relaxed text-muted">
-              We sent a 6-digit code to <strong className="font-semibold text-ink">{form.email.trim()}</strong>. Enter it to submit your application. It works for {codeLifetime} minutes.
+            <p className="mx-auto mt-2 max-w-[460px] text-[15px] leading-relaxed text-muted" aria-live="polite">
+              {codeResent ? (
+                <>
+                  A new 6-digit verification code has been sent to <strong className="font-semibold text-ink">{form.email.trim()}</strong>. Use the latest code — earlier codes are no longer valid.
+                </>
+              ) : (
+                <>
+                  We sent a 6-digit verification code to <strong className="font-semibold text-ink">{form.email.trim()}</strong> to submit your application. It expires in {codeLifetime} minutes.
+                </>
+              )}
             </p>
           </div>
 
@@ -215,11 +220,6 @@ export default function MentorApplyPage() {
               ) : null}
             </div>
           )}
-          {info && (
-            <div role="status" className="p-4 rounded-xl bg-surface-2 text-sm text-ink">
-              {info}
-            </div>
-          )}
 
           <div className="mx-auto max-w-xs">
             <OtpField value={code} onChange={setCode} error={codeError} disabled={loading} inputRef={codeInput} />
@@ -231,8 +231,8 @@ export default function MentorApplyPage() {
               className="cursor-pointer text-sm text-link"
               onClick={() => {
                 setStep("form");
+                setCodeResent(false);
                 setError("");
-                setInfo("");
                 setCodeError("");
               }}
             >
