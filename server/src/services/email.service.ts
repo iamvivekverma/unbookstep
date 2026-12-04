@@ -67,11 +67,13 @@ export class EmailService {
     const intro = params.purpose === "signup"
       ? "Use this code to confirm your email and finish creating your Un BookStep account."
       : "Use this code to confirm your email and submit your Un BookStep mentor application.";
+    const greeting = params.name ? `Hi ${params.name},` : "Hi,";
     await this.send({
       to: params.to,
       subject: `${params.code} is your Un BookStep verification code`,
+      text: `${greeting}\n\n${intro}\n\nVerification code: ${params.code}\n\nThis code works once and expires in ${params.ttlMinutes} minutes. Never share it with anyone.\nIf you did not ask for this, you can ignore this email.`,
       html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px 16px;color:#111827">`
-        + `<p>${params.name ? `Hi ${escapeHtml(params.name)},` : "Hi,"}</p><p>${intro}</p>`
+        + `<p>${escapeHtml(greeting)}</p><p>${intro}</p>`
         + `<p style="font-size:34px;letter-spacing:8px;font-weight:700;font-family:ui-monospace,Menlo,Consolas,monospace;margin:24px 0">${escapeHtml(params.code)}</p>`
         + `<p>This code works once and expires in ${params.ttlMinutes} minutes. Never share it with anyone.</p>`
         + `<p style="color:#6b7280;font-size:13px">If you did not ask for this, you can ignore this email. Nothing is created until the code is entered.</p></div>`,
@@ -104,7 +106,7 @@ export class EmailService {
     });
   }
 
-  private static async send(params: { to: string; subject: string; html: string; kind: string; devLog?: Record<string, unknown> }): Promise<"smtp" | "logged"> {
+  private static async send(params: { to: string; subject: string; html: string; text?: string; kind: string; devLog?: Record<string, unknown> }): Promise<"smtp" | "logged"> {
     const transporter = this.getTransporter();
     if (!transporter) {
       // Development only (production refuses to start without SMTP, see config/env.ts).
@@ -113,7 +115,8 @@ export class EmailService {
       logger.warn({ kind: params.kind, to: params.to, links, ...(params.devLog ?? {}) }, "SMTP is not configured; email NOT sent. Use the link or code from this log to continue.");
       return "logged";
     }
-    await transporter.sendMail({ from: env.EMAIL_FROM, to: params.to, subject: params.subject, html: params.html });
+    const text = params.text ?? htmlToPlainText(params.html);
+    await transporter.sendMail({ from: env.EMAIL_FROM, replyTo: env.EMAIL_FROM, to: params.to, subject: params.subject, text, html: params.html });
     return "smtp";
   }
 
@@ -133,4 +136,19 @@ export class EmailService {
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character] ?? character);
+}
+
+function htmlToPlainText(html: string): string {
+  return html
+    .replace(/<a\s+[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/gi, "$2 ($1)")
+    .replace(/<\/(p|div|h[1-6]|li|tr|blockquote)>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }

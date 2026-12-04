@@ -71,3 +71,87 @@ test("asking for a mentor code validates the whole form, so nobody is emailed fo
   assert.equal(mentorApplicationCodeRequestSchema.safeParse({ ...application, email: "bot@mailinator.com" }).success, false);
   assert.equal(mentorApplicationCodeRequestSchema.safeParse({ ...application, githubUrl: "javascript:alert(1)" }).success, false);
 });
+
+test("startRegistration rejects active and suspended accounts with 409 ACCOUNT_EXISTS without issuing an OTP", async () => {
+  process.env.MONGODB_URI ??= "mongodb://127.0.0.1:27017/unused";
+  const [{ AuthService }, { OtpService }, { EmailService }, { UserModel, UserStatus }] = await Promise.all([
+    import("../src/services/auth.service.js"),
+    import("../src/services/otp.service.js"),
+    import("../src/services/email.service.js"),
+    import("../src/models/User.model.js"),
+  ]);
+
+  const originalFindOne = UserModel.findOne.bind(UserModel);
+  const originalIssue = OtpService.issue.bind(OtpService);
+  const originalSendOtp = EmailService.sendOtpEmail.bind(EmailService);
+  const originalSendExists = EmailService.sendAccountExistsEmail.bind(EmailService);
+
+  let issuedCount = 0;
+  let sentOtpCount = 0;
+  let sentExistsCount = 0;
+  OtpService.issue = async () => {
+    issuedCount += 1;
+    return { code: "123456", recordId: "000000000000000000000001" as never, resendAfterSeconds: 60, expiresInMinutes: 10 };
+  };
+  EmailService.sendOtpEmail = async () => {
+    sentOtpCount += 1;
+  };
+  EmailService.sendAccountExistsEmail = async () => {
+    sentExistsCount += 1;
+  };
+
+  try {
+    for (const status of [UserStatus.ACTIVE, UserStatus.SUSPENDED]) {
+      UserModel.findOne = (() => ({
+        select: async () => ({ name: "Existing", status }),
+      })) as never;
+      await assert.rejects(
+        () => AuthService.startRegistration({ name: "Existing", email: "Existing@Example.com" }),
+        (error: unknown) => {
+          const e = error as { statusCode?: number; code?: string };
+          return e.statusCode === 409 && e.code === "ACCOUNT_EXISTS";
+        }
+      );
+    }
+    assert.equal(issuedCount, 0);
+    assert.equal(sentOtpCount, 0);
+    assert.equal(sentExistsCount, 0);
+
+    UserModel.findOne = (() => ({
+      select: async () => ({ name: "Pending", status: UserStatus.PENDING_VERIFICATION }),
+    })) as never;
+    const res = await AuthService.startRegistration({ name: "Pending", email: "pending@example.com" });
+    assert.equal(res.expiresInMinutes, 10);
+    assert.equal(issuedCount, 1);
+    assert.equal(sentOtpCount, 1);
+  } finally {
+    UserModel.findOne = originalFindOne;
+    OtpService.issue = originalIssue;
+    EmailService.sendOtpEmail = originalSendOtp;
+    EmailService.sendAccountExistsEmail = originalSendExists;
+  }
+});
+
+test("EmailService.sendOtpEmail attaches a plain-text alternative alongside HTML when SMTP sends", async () => {
+  process.env.MONGODB_URI ??= "mongodb://127.0.0.1:27017/unused";
+  const { EmailService } = await import("../src/services/email.service.js");
+  const service = EmailService as unknown as {
+    getTransporter: () => { sendMail: (mail: Record<string, unknown>) => Promise<void> } | null;
+  };
+  const originalGetTransporter = service.getTransporter;
+  let captured: Record<string, unknown> | null = null;
+  service.getTransporter = () => ({
+    sendMail: async (mail: Record<string, unknown>) => {
+      captured = mail;
+    },
+  });
+
+  try {
+    await EmailService.sendOtpEmail({ to: "student@example.com", code: "654321", purpose: "signup", name: "Riya", ttlMinutes: 10 });
+    assert.ok(captured);
+    assert.match(String((captured as Record<string, unknown>).text), /Verification code:\s*654321/);
+    assert.match(String((captured as Record<string, unknown>).html), /654321/);
+  } finally {
+    service.getTransporter = originalGetTransporter;
+  }
+});

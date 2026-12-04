@@ -284,13 +284,14 @@ dbTest("one IP address cannot ask for unlimited codes", async () => {
   assert.deepEqual(statuses.slice(8), [429, 429]);
 });
 
-dbTest("an address that already has an account gets a notice instead of a code, and the answer looks the same", async () => {
+dbTest("an address that already has an account is refused with 409 ACCOUNT_EXISTS without creating an OTP or sending email", async () => {
   const email = uniqueEmail("existing");
   await Users.create({ name: "Existing", email, passwordHash: await passwordHash(password), status: "active", emailVerifiedAt: new Date() });
   const res = await newBrowser().post("/auth/register", signUpBody(email));
-  assert.equal(res.status, 200);
-  assert.equal(res.body.data.codeLength, 6);
-  assert.deepEqual(notices.filter((to) => to === email), [email]);
+  assert.equal(res.status, 409);
+  assert.equal(res.body.error.code, "ACCOUNT_EXISTS");
+  assert.equal(await Otps.countDocuments({ email }), 0, "no OTP record should be created for existing accounts");
+  assert.deepEqual(notices.filter((to) => to === email), []);
   assert.equal(codeFor(email), "", "no code was emailed");
   const guess = await newBrowser().post("/auth/register/verify", { ...signUpBody(email), code: "123456" });
   assert.equal(guess.status, 400, "nobody can take over an account with a guessed code");
@@ -331,7 +332,10 @@ dbTest("a suspended account cannot be re-opened through sign-up", async () => {
   const email = uniqueEmail("suspended-signup");
   await Users.create({ name: "S", email, passwordHash: await passwordHash(password), status: "suspended" });
   const browser = newBrowser();
-  await browser.post("/auth/register", signUpBody(email));
+  const res = await browser.post("/auth/register", signUpBody(email));
+  assert.equal(res.status, 409);
+  assert.equal(res.body.error.code, "ACCOUNT_EXISTS");
+  assert.equal(await Otps.countDocuments({ email }), 0);
   assert.equal(codeFor(email), "");
   assert.equal((await browser.post("/auth/register/verify", { ...signUpBody(email), code: "123456" })).status, 400);
   assert.equal((await Users.findOne({ email })).status, "suspended");

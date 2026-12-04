@@ -85,20 +85,19 @@ export class AuthService {
    * password). The account is only created in completeRegistration(), after the code is entered,
    * so a bot that never reads the inbox cannot add a single row to `users`.
    *
-   * The answer is the same whether or not the address already has an account, so this cannot be
-   * used to find out who is registered. People who already have an account get an email saying
-   * so, instead of a code.
+   * Accounts that are already active (or suspended) are refused upfront with 409 ACCOUNT_EXISTS so
+   * nobody is sent into a dead-end OTP prompt or generates unused codes/emails.
    */
   static async startRegistration(input: { name: string; email: string }): Promise<{ resendAfterSeconds: number; expiresInMinutes: number }> {
     const email = input.email.trim().toLowerCase();
     const existing = await UserModel.findOne({ email }).select("name status");
+    if (existing && existing.status !== UserStatus.PENDING_VERIFICATION) {
+      throw new ApiError(409, "ACCOUNT_EXISTS", "An account with this email already exists. Sign in, or reset your password if you forgot it.");
+    }
+
     const issued = await OtpService.issue(email, "signup");
     try {
-      if (existing && existing.status !== UserStatus.PENDING_VERIFICATION) {
-        await EmailService.sendAccountExistsEmail({ to: email, name: existing.name });
-      } else {
-        await EmailService.sendOtpEmail({ to: email, code: issued.code, purpose: "signup", name: input.name, ttlMinutes: issued.expiresInMinutes });
-      }
+      await EmailService.sendOtpEmail({ to: email, code: issued.code, purpose: "signup", name: input.name, ttlMinutes: issued.expiresInMinutes });
     } catch (error) {
       await OtpService.discard(issued.recordId);
       logger.error({ err: error, purpose: "signup" }, "failed to send sign-up code");
