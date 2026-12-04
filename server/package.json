@@ -10,7 +10,8 @@
     "test": "NODE_ENV=test LOG_LEVEL=silent tsx --test tests/*.test.ts",
     "sessions:revoke-all": "tsx src/scripts/revoke-all-sessions.ts",
     "audit:sample-data": "tsx src/scripts/audit-sample-data.ts",
-    "migrate:lessons": "tsx src/scripts/migrate-lessons.ts"
+    "migrate:lessons": "tsx src/scripts/migrate-lessons.ts",
+    "db:clean-except-admin": "tsx src/scripts/clean-db-except-admin.ts"
   },
   "keywords": [
     "unbookstep",
