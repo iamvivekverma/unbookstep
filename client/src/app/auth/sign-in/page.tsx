@@ -11,7 +11,7 @@ import { safeReturnTo } from "@/lib/safe-redirect";
 export default function SignInPage() {
   const search = useSearchParams();
   const router = useRouter();
-  const returnTo = safeReturnTo(search.get("returnTo"));
+  const returnTo = safeReturnTo(search.get("returnTo") ?? search.get("next"));
   const oauthError = search.get("error");
 
   const initialNotice: AuthNotice | null =

@@ -38,6 +38,14 @@ test("images from this site and embedded images are shown", () => {
 test("an image on another website is not loaded", () => {
   assert.deepEqual(classifyImage("https://i.imgur.com/a.png"), { kind: "external", src: "https://i.imgur.com/a.png" });
   assert.equal(classifyImage("http://example.com/a.png").kind, "external");
+  assert.equal(classifyImage("https://evil.example/api/v1/media/images/507f1f77bcf86cd799439011").kind, "external");
+});
+
+test("uploaded studio media images on our API base are shown", () => {
+  assert.deepEqual(
+    classifyImage("http://localhost:5001/api/v1/media/images/507f1f77bcf86cd799439011"),
+    { kind: "local", src: "http://localhost:5001/api/v1/media/images/507f1f77bcf86cd799439011" }
+  );
 });
 
 test("an image address that is not safe is refused", () => {

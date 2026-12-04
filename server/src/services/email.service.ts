@@ -28,10 +28,8 @@ export class EmailService {
     name: string;
     youtubeChannel: string;
   }): Promise<{ ok: boolean; deliveryMethod: "smtp" | "logged" }> {
-    const subject = "Welcome to Un BookStep as an Approved Mentor 🎉";
-    const signInUrl = `${env.CLIENT_ORIGIN}/auth/sign-in`;
+    const signInUrl = `${env.CLIENT_ORIGIN}/auth/sign-in?next=${encodeURIComponent("/mentor/studio")}`;
     const safeName = escapeHtml(params.name);
-    const safeChannel = escapeHtml(params.youtubeChannel);
 
     const html = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 580px; margin: 0 auto; padding: 40px 20px; color: #111827;">
@@ -40,37 +38,28 @@ export class EmailService {
           We reviewed your technical background and application, and we are thrilled to approve you as a technical mentor on Un BookStep!
         </p>
         <p style="font-size: 15px; line-height: 1.6; color: #374151;">
-          To get started, sign in using this approved email address. Our team will collaborate with you directly to set up and publish your project tracks and syllabuses.
+          Sign in with your approved email address to open <strong>Mentor Studio</strong>, where you can create draft courses, author lessons, upload diagrams, and publish when your lessons are ready.
         </p>
         <div style="margin: 28px 0;">
-          <a href="${signInUrl}" style="background-color: #2F5BFF; color: #fff; text-decoration: none; padding: 12px 24px; border-radius: 9999px; font-weight: 600; font-size: 14px; display: inline-block;">
-            Sign In to Un BookStep →
+          <a href="${escapeHtml(signInUrl)}" style="background-color: #2F5BFF; color: #fff; text-decoration: none; padding: 12px 24px; border-radius: 9999px; font-weight: 600; font-size: 14px; display: inline-block;">
+            Open Mentor Studio →
           </a>
         </div>
       </div>
     `;
 
-    const transporter = this.getTransporter();
-    if (transporter) {
-      try {
-        await transporter.sendMail({
-          from: env.EMAIL_FROM,
-          to: params.to,
-          subject,
-          html,
-        });
-        return { ok: true, deliveryMethod: "smtp" };
-      } catch (err) {
-        logger.error({ err }, "email delivery failed");
-        return { ok: false, deliveryMethod: "smtp" };
-      }
+    try {
+      const deliveryMethod = await this.send({
+        to: params.to,
+        subject: "Welcome to Un BookStep as an Approved Mentor 🎉",
+        html,
+        kind: "mentor-approval",
+      });
+      return { ok: true, deliveryMethod };
+    } catch (err) {
+      logger.error({ err }, "email delivery failed");
+      return { ok: false, deliveryMethod: "smtp" };
     }
-
-    if (env.isProduction) {
-      throw new Error("SMTP transporter is not configured in production.");
-    }
-    logger.warn({ kind: "mentor-approval", to: params.to }, "SMTP is not configured; transactional email was logged in development");
-    return { ok: true, deliveryMethod: "logged" };
   }
 
   /** Emails the 6-digit code that proves someone can read this inbox. Used before anything is saved. */
@@ -115,16 +104,17 @@ export class EmailService {
     });
   }
 
-  private static async send(params: { to: string; subject: string; html: string; kind: string; devLog?: Record<string, unknown> }): Promise<void> {
+  private static async send(params: { to: string; subject: string; html: string; kind: string; devLog?: Record<string, unknown> }): Promise<"smtp" | "logged"> {
     const transporter = this.getTransporter();
     if (!transporter) {
       // Development only (production refuses to start without SMTP, see config/env.ts).
       // Print the links so you can finish sign-up and password reset on your own machine.
       const links = [...params.html.matchAll(/href="([^"]+)"/g)].map((match) => match[1].replace(/&amp;/g, "&"));
       logger.warn({ kind: params.kind, to: params.to, links, ...(params.devLog ?? {}) }, "SMTP is not configured; email NOT sent. Use the link or code from this log to continue.");
-      return;
+      return "logged";
     }
     await transporter.sendMail({ from: env.EMAIL_FROM, to: params.to, subject: params.subject, html: params.html });
+    return "smtp";
   }
 
   static async sendAccountDeletionEmail(params: { to: string; name: string }): Promise<void> {

@@ -9,7 +9,7 @@ export interface ReadinessInput {
   title: string;
   tagline: string;
   description: string;
-  lessons: Array<{ order: number; title: string; notesMarkdown?: string | null }>;
+  lessons: Array<{ order: number; title: string; notesMarkdown?: string | null; isPublished?: boolean }>;
   syllabusMarkdown: string;
 }
 
@@ -47,12 +47,18 @@ export function courseReadiness(input: ReadinessInput): Readiness {
     detail: missing.length ? `Still needs a ${missing.join(" and a ")}.` : "All written.",
   });
 
+  const liveLessons = input.lessons.filter((lesson) => lesson.isPublished !== false);
+  const draftOnly = input.lessons.length > 0 && liveLessons.length === 0;
   items.push({
     id: "lessons",
-    label: "At least one lesson",
-    ok: input.lessons.length > 0,
+    label: "At least one published lesson",
+    ok: liveLessons.length > 0,
     required: true,
-    detail: input.lessons.length ? `${input.lessons.length} lesson${input.lessons.length === 1 ? "" : "s"} added.` : "Add the first lesson.",
+    detail: liveLessons.length
+      ? `${liveLessons.length} published lesson${liveLessons.length === 1 ? "" : "s"} ready.`
+      : draftOnly
+        ? "All lessons are still drafts. Publish at least one lesson before publishing the course."
+        : "Add the first lesson.",
   });
 
   // Only judge notes when the data actually says whether each lesson has them.

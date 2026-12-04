@@ -6,7 +6,7 @@ import { asyncHandler } from "../utils/async-handler.js";
 import { validate } from "../middlewares/validate.js";
 import { applicationIdParamsSchema, applicationListQuerySchema, mentorApplicationCodeRequestSchema, mentorApplicationSchema, mentorSlugParamsSchema, rejectionSchema } from "../validators/mentor.validators.js";
 import { requireCsrf } from "../middlewares/csrf.js";
-import { adminRateLimit, otpSendIpRateLimit, otpVerifyIpRateLimit, publicWriteRateLimit } from "../middlewares/rate-limit.js";
+import { adminRateLimit, otpSendIpRateLimit, otpVerifyIpRateLimit } from "../middlewares/rate-limit.js";
 import { z } from "zod";
 
 const router = Router();
@@ -22,7 +22,7 @@ router.post("/apply", requireCsrf, otpVerifyIpRateLimit, validate({ body: mentor
 
 // Admin-only mentor review & approval workflow
 router.get("/admin/applications", authenticate, requireAdminAccess, adminRateLimit, validate({ query: applicationListQuerySchema }), asyncHandler(MentorController.listApplications));
-router.post("/admin/applications/:id/approve", authenticate, requireAdminAccess, adminRateLimit, requireCsrf, publicWriteRateLimit, validate({ params: applicationIdParamsSchema }), asyncHandler(MentorController.approveApplication));
-router.post("/admin/applications/:id/reject", authenticate, requireAdminAccess, adminRateLimit, requireCsrf, publicWriteRateLimit, validate({ params: applicationIdParamsSchema, body: rejectionSchema }), asyncHandler(MentorController.rejectApplication));
+router.post("/admin/applications/:id/approve", authenticate, requireAdminAccess, adminRateLimit, requireCsrf, validate({ params: applicationIdParamsSchema, body: z.object({ allowUnverified: z.boolean().optional() }).strict().optional() }), asyncHandler(MentorController.approveApplication));
+router.post("/admin/applications/:id/reject", authenticate, requireAdminAccess, adminRateLimit, requireCsrf, validate({ params: applicationIdParamsSchema, body: rejectionSchema }), asyncHandler(MentorController.rejectApplication));
 
 export default router;

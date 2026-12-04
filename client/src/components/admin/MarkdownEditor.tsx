@@ -1,6 +1,7 @@
 "use client";
 
-import { useDeferredValue, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useDeferredValue, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import apiClient, { ApiClientError } from "@/api/client";
 import Markdown from "@/components/markdown/Markdown";
 import {
   CALLOUT_LABELS,
@@ -70,15 +71,30 @@ const TOOLS: Tool[][] = [
 export default function MarkdownEditor({ value, onChange, title, onSave, placeholder, textareaRef, invalid, describedBy, minHeight = 460 }: Props) {
   const ownRef = useRef<HTMLTextAreaElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const manualViewRef = useRef(false);
   const ref = textareaRef ?? ownRef;
   const [view, setView] = useState<View>("write");
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadError, setUploadError] = useState("");
   const deferred = useDeferredValue(value);
   const groupId = useId();
 
-  // Wide editor containers start side by side; narrower ones default to Write.
+  // Wide editor containers use side-by-side view; narrower ones switch to Write unless user pinned a view.
   useEffect(() => {
-    const width = editorRef.current?.clientWidth ?? window.innerWidth;
-    if (width >= 720) setView("split");
+    const syncLayout = (width: number) => {
+      if (manualViewRef.current) return;
+      setView(width >= 720 ? "split" : "write");
+    };
+    const el = editorRef.current;
+    syncLayout(el?.clientWidth ?? window.innerWidth);
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width;
+      if (typeof width === "number" && width > 0) syncLayout(width);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
 
   const state = (): EditorState => {
@@ -113,6 +129,45 @@ export default function MarkdownEditor({ value, onChange, title, onSave, placeho
     onChange(edit.value);
   }
 
+  async function handleImageSelected(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type)) {
+      setUploadError("Only PNG, JPEG, WebP, or GIF images are supported.");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setUploadError("Images must be 2 MB or smaller.");
+      return;
+    }
+    setUploadError("");
+    setUploadingImage(true);
+    try {
+      const uploaded = await apiClient.request<{ id: string; path: string }>("/media/images", {
+        method: "POST",
+        body: file,
+        headers: {
+          "Content-Type": file.type,
+          "X-File-Name": encodeURIComponent(file.name),
+        },
+      });
+      const current = state();
+      const selectedAlt = current.value.slice(current.start, current.end).trim();
+      const fallbackAlt = file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim() || "Lesson diagram";
+      const alt = selectedAlt || fallbackAlt;
+      const url = `${apiClient.baseUrl}${uploaded.path}`;
+      const snippet = `![${alt}](${url})`;
+      const nextValue = current.value.slice(0, current.start) + snippet + current.value.slice(current.end);
+      const nextPos = current.start + snippet.length;
+      apply({ value: nextValue, start: nextPos, end: nextPos });
+    } catch (error) {
+      setUploadError(error instanceof ApiClientError ? error.message : "Could not upload image. Please try again.");
+    } finally {
+      setUploadingImage(false);
+    }
+  }
+
   function onKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
     const mod = event.metaKey || event.ctrlKey;
     if (mod && !event.shiftKey && !event.altKey) {
@@ -135,12 +190,34 @@ export default function MarkdownEditor({ value, onChange, title, onSave, placeho
 
   return (
     <div className="studio-editor" data-view={view} ref={editorRef}>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        hidden
+        onChange={handleImageSelected}
+      />
       <div className="studio-toolbar" role="toolbar" aria-label="Formatting" aria-controls={`${groupId}-text`}>
         {TOOLS.map((group, index) => (
           <div className="studio-tool-group" key={index}>
             {group.map((tool) => (
-              <button key={tool.id} type="button" className="studio-tool" title={tool.title} aria-label={tool.label} onMouseDown={(event) => event.preventDefault()} onClick={() => apply(tool.run(state()))} disabled={view === "preview"}>
-                {tool.glyph}
+              <button
+                key={tool.id}
+                type="button"
+                className="studio-tool"
+                title={tool.id === "image" ? "Upload diagram or image (Shift+Click to insert /images/ path)" : tool.title}
+                aria-label={tool.label}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={(event) => {
+                  if (tool.id === "image" && !event.shiftKey) {
+                    fileInputRef.current?.click();
+                    return;
+                  }
+                  apply(tool.run(state()));
+                }}
+                disabled={view === "preview" || (tool.id === "image" && uploadingImage)}
+              >
+                {tool.id === "image" && uploadingImage ? "Uploading…" : tool.glyph}
               </button>
             ))}
           </div>
@@ -166,12 +243,27 @@ export default function MarkdownEditor({ value, onChange, title, onSave, placeho
         </div>
         <div className="studio-views" role="tablist" aria-label="Editor view">
           {(["write", "split", "preview"] as const).map((option) => (
-            <button key={option} type="button" role="tab" aria-selected={view === option} className="studio-view" onClick={() => setView(option)}>
+            <button
+              key={option}
+              type="button"
+              role="tab"
+              aria-selected={view === option}
+              className="studio-view"
+              onClick={() => {
+                manualViewRef.current = true;
+                setView(option);
+              }}
+            >
               {option === "write" ? "Write" : option === "split" ? "Side by side" : "Preview"}
             </button>
           ))}
         </div>
       </div>
+      {uploadError ? (
+        <p className="studio-error" role="alert" style={{ marginBottom: 10 }}>
+          {uploadError}
+        </p>
+      ) : null}
 
       <div className="studio-panes">
         <textarea

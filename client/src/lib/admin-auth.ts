@@ -14,8 +14,8 @@ export type { AdminGateCheck };
 export const verifyAdminServer = cache(async (): Promise<AdminGateCheck> => {
   const cookieStore = await cookies();
   const accessToken = cookieStore.get("accessToken")?.value;
-  const hasSessionHint = cookieStore.get("ub_session")?.value === "1";
-  return checkAdminWithToken(accessToken, hasSessionHint);
+  const adminGateToken = cookieStore.get("ub_admin_gate")?.value;
+  return checkAdminWithToken(accessToken, adminGateToken);
 });
 
 /** Prevents unauthorized visitors from seeing admin page titles or robots metadata before 404 triggers. */

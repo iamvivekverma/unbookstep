@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { formatDuration } from "@/lib/youtube";
 import { groupBySection, type LessonKind, type StudioLesson } from "@/lib/admin/lesson-form";
-import { lessonHref } from "@/lib/reader/urls";
+import { openLessonHref } from "@/lib/reader/urls";
 
 type Props = {
   course: { slug: string; format: "video" | "written" | "both"; isPublished: boolean };
@@ -60,7 +60,7 @@ export default function LessonList({ course, lessons, busy, onAdd, onEdit, onDel
                 return (
                   <li className="studio-row" key={lesson.id} data-draft={!lesson.isPublished || undefined}>
                     <span className="studio-row-num" aria-hidden="true">
-                      {position + 1}
+                      {lesson.order}
                     </span>
                     <button type="button" className="studio-row-main" onClick={() => onEdit(lesson)} aria-label={`Edit ${lesson.title}`}>
                       <span className="studio-row-title">{lesson.title}</span>
@@ -79,13 +79,13 @@ export default function LessonList({ course, lessons, busy, onAdd, onEdit, onDel
                       <button type="button" className="studio-text" onClick={() => onTogglePublish(lesson)} disabled={busy}>
                         {lesson.isPublished ? "Unpublish" : "Publish"}
                       </button>
-                      {lesson.isPublished && live && lesson.kind === "article" && course.format === "written" && lesson.slug ? (
-                        <Link className="studio-text" href={lessonHref(course.slug, lesson.slug)} target="_blank" rel="noreferrer">
+                      {lesson.isPublished && live && lesson.slug ? (
+                        <Link className="studio-text" href={openLessonHref(course, { slug: lesson.slug, order: lesson.order })} target="_blank" rel="noreferrer">
                           View
                         </Link>
                       ) : null}
-                      <button type="button" className="studio-text is-danger" onClick={() => onDelete(lesson)} disabled={busy} aria-label={`Delete ${lesson.title}`}>
-                        Delete
+                      <button type="button" className="studio-text is-danger" onClick={() => onDelete(lesson)} disabled={busy} aria-label={`Archive ${lesson.title}`}>
+                        Archive
                       </button>
                     </div>
                   </li>

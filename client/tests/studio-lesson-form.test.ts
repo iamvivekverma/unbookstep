@@ -91,6 +91,11 @@ test("bad addresses are refused", () => {
   assert.equal(validateLessonForm(article({ slug: "" })).slug, undefined);
 });
 
+test("lesson markdown longer than 100,000 characters is refused before submit", () => {
+  const err = validateLessonForm(article({ isPublished: true, notesMarkdown: "a".repeat(100_001) }));
+  assert.match(err.notesMarkdown!, /100,000 characters/);
+});
+
 /* Changes ------------------------------------------------------------------------ */
 
 test("typing and undoing is not a change; real edits are", () => {

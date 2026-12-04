@@ -15,3 +15,7 @@ import { trusted } from "mongoose";
  * Never pass anything taken straight from `req.body`, `req.query` or `req.params`.
  */
 export const op = <T extends Record<string, unknown>>(operators: T): T => trusted(operators) as T;
+
+export function isDuplicateKeyError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === 11000;
+}

@@ -1,11 +1,13 @@
-import { isValidObjectId, type FilterQuery, type Types } from "mongoose";
+import { isValidObjectId, type FilterQuery, type HydratedDocument, type Types } from "mongoose";
 import { CourseModel, type ICourse } from "../models/Course.model.js";
 import { LIVE_LESSON_MATCH, LessonModel, liveLessonFilter } from "../models/Lesson.model.js";
 import { MentorModel } from "../models/Mentor.model.js";
 import { UserRole } from "../models/User.model.js";
-import { forbidden, notFound } from "../utils/api-error.js";
+import { ApiError, forbidden, notFound } from "../utils/api-error.js";
 import { estimateReadingMinutes, resolveKind, resolveLessonRef } from "../utils/lesson-content.js";
+import { isDuplicateKeyError, op } from "../utils/mongo.js";
 import { paginationMeta } from "../utils/pagination.js";
+import { groupStudioLessonsByCourse, studioCourseView, studioLessonView } from "../utils/studio-view.js";
 import { LessonAuthoring } from "./lesson-authoring.service.js";
 import type { LessonCreateInput, LessonPatch } from "./lesson-planning.js";
 
@@ -108,36 +110,155 @@ export class CourseService {
     };
   }
 
+  static async listMine(actor: Actor) {
+    if (!isValidObjectId(actor.id)) throw forbidden();
+    const mentor = await MentorModel.findOne({ userId: actor.id }).select("_id").lean();
+    if (!mentor) {
+      if (actor.role === UserRole.ADMIN) return { courses: [] };
+      throw forbidden();
+    }
+    const courses = await CourseModel.find({ mentorId: mentor._id, archivedAt: null }).sort({ updatedAt: -1, title: 1 }).lean();
+    const lessonsByCourse = await groupStudioLessonsByCourse(courses.map((course) => course._id));
+    return {
+      courses: courses.map((course) => studioCourseView(course, lessonsByCourse.get(String(course._id)) ?? [])),
+    };
+  }
+
+  static async getOwnLesson(courseId: string, lessonId: string, actor: Actor) {
+    if (!isValidObjectId(lessonId)) throw notFound("Lesson");
+    const course = await this.manageable({ courseId }, actor);
+    const lesson = await LessonModel.findOne({ _id: lessonId, courseId: course._id, isDeleted: false }).lean();
+    if (!lesson) throw notFound("Lesson");
+    return studioLessonView(lesson);
+  }
+
   static async create(input: CourseInput, actor: Actor) {
+    if (input.slug === "mine") {
+      throw new ApiError(409, "COURSE_SLUG_TAKEN", "This course address is reserved.", [{ path: "slug", message: "Reserved address." }]);
+    }
+    const isAdmin = actor.role === UserRole.ADMIN;
+    if (!isAdmin && input.isPublished) {
+      throw new ApiError(400, "COURSE_NEEDS_LESSONS", "Add and publish at least one lesson before publishing a course.");
+    }
     const mentorId = await this.resolveMentorId(input.mentorId ?? null, actor);
-    const course = await CourseModel.create({ ...input, mentorId });
-    return course.toObject();
+    const payload = isAdmin
+      ? { ...input, mentorId, archivedAt: null }
+      : { ...input, mentorId, order: 999, isPublished: false, archivedAt: null };
+    try {
+      const course = await CourseModel.create(payload);
+      return course.toObject();
+    } catch (error) {
+      if (isDuplicateKeyError(error)) {
+        throw new ApiError(409, "COURSE_SLUG_TAKEN", `Another course already uses the address "${String(input.slug ?? "")}".`, [{ path: "slug", message: "Already used." }]);
+      }
+      throw error;
+    }
+  }
+
+  static async createForStudio(input: CourseInput, actor: Actor) {
+    const created = await this.create(input, actor);
+    return this.studioCourseWithLessons(created._id);
+  }
+
+  private static async applyCourseUpdate(
+    course: HydratedDocument<ICourse>,
+    input: Partial<CourseInput> & { slug?: string },
+    actor: Actor
+  ) {
+    await this.assertCanManage(course.mentorId, actor);
+    const isAdmin = actor.role === UserRole.ADMIN;
+    if (input.format && input.format !== course.format) await LessonAuthoring.assertFormatFits(course._id, input.format);
+    if (!isAdmin && input.isPublished === true) {
+      const hasLiveLesson = await LessonModel.exists(liveLessonFilter({ courseId: course._id }));
+      if (!hasLiveLesson) {
+        throw new ApiError(400, "COURSE_NEEDS_LESSONS", "Add and publish at least one lesson before publishing a course.");
+      }
+    }
+    const { slug: nextSlug, ...rest } = input;
+    const changes: Partial<CourseInput> & { slug?: string } = { ...rest };
+    if (typeof nextSlug === "string" && nextSlug !== course.slug) {
+      if (nextSlug === "mine") {
+        throw new ApiError(409, "COURSE_SLUG_TAKEN", "This course address is reserved.", [{ path: "slug", message: "Reserved address." }]);
+      }
+      const taken = await CourseModel.exists({ slug: nextSlug, _id: op({ $ne: course._id }) });
+      if (taken) {
+        throw new ApiError(409, "COURSE_SLUG_TAKEN", `Another course already uses the address "${nextSlug}".`, [{ path: "slug", message: "Already used." }]);
+      }
+      changes.slug = nextSlug;
+    }
+    if (!isAdmin) {
+      delete changes.order;
+      delete changes.mentorId;
+    }
+    const mentorId = !isAdmin || changes.mentorId === undefined ? undefined : await this.resolveMentorId(changes.mentorId, actor);
+    Object.assign(course, { ...changes, ...(mentorId === undefined ? {} : { mentorId }) });
+    await course.save();
+    return course;
   }
 
   static async update(slug: string, input: Partial<CourseInput>, actor: Actor) {
-    const course = await CourseModel.findOne({ slug });
+    const course = await CourseModel.findOne({ slug, archivedAt: null });
     if (!course) throw notFound("Course");
-    await this.assertCanManage(course.mentorId, actor);
-    if (input.format && input.format !== course.format) await LessonAuthoring.assertFormatFits(course._id, input.format);
-    const mentorId = input.mentorId === undefined ? undefined : await this.resolveMentorId(input.mentorId, actor);
-    Object.assign(course, { ...input, ...(mentorId === undefined ? {} : { mentorId }) });
-    await course.save();
+    await this.applyCourseUpdate(course, input, actor);
     return course.toObject();
   }
 
+  static async updateByIdForStudio(courseId: string, input: Partial<CourseInput> & { slug?: string }, actor: Actor) {
+    if (!isValidObjectId(courseId)) throw notFound("Course");
+    const course = await CourseModel.findOne({ _id: courseId, archivedAt: null });
+    if (!course) throw notFound("Course");
+    await this.applyCourseUpdate(course, input, actor);
+    return this.studioCourseWithLessons(course._id);
+  }
+
+  static async archive(ref: { slug?: string; courseId?: string }, actor: Actor) {
+    const course = await this.manageable(ref, actor);
+    await CourseModel.updateOne({ _id: course._id, archivedAt: null }, { $set: { archivedAt: new Date(), isPublished: false } });
+  }
+
   static async addLesson(slug: string, input: LessonCreateInput, actor: Actor) {
-    const course = await this.manageable(slug, actor);
+    const course = await this.manageable({ slug }, actor);
     return LessonAuthoring.create(course, input);
   }
 
+  static async addLessonForStudio(courseId: string, input: LessonCreateInput, actor: Actor) {
+    const course = await this.manageable({ courseId }, actor);
+    const lesson = await LessonAuthoring.create(course, input);
+    return studioLessonView(lesson);
+  }
+
   static async updateLesson(slug: string, lessonId: string, input: LessonPatch, actor: Actor) {
-    const course = await this.manageable(slug, actor);
+    const course = await this.manageable({ slug }, actor);
     return LessonAuthoring.update(course, lessonId, input);
   }
 
+  static async updateLessonForStudio(courseId: string, lessonId: string, input: LessonPatch, actor: Actor) {
+    if (!isValidObjectId(lessonId)) throw notFound("Lesson");
+    const course = await this.manageable({ courseId }, actor);
+    const lesson = await LessonAuthoring.update(course, lessonId, input);
+    return studioLessonView(lesson);
+  }
+
   static async reorderLessons(slug: string, lessonIds: string[], actor: Actor) {
-    const course = await this.manageable(slug, actor);
+    const course = await this.manageable({ slug }, actor);
     return LessonAuthoring.reorder(course, lessonIds);
+  }
+
+  static async reorderLessonsForStudio(courseId: string, lessonIds: string[], actor: Actor) {
+    const course = await this.manageable({ courseId }, actor);
+    await LessonAuthoring.reorder(course, lessonIds);
+    return this.studioCourseWithLessons(course._id);
+  }
+
+  static async archiveLesson(ref: { slug?: string; courseId?: string }, lessonId: string, actor: Actor) {
+    if (!isValidObjectId(lessonId)) throw notFound("Lesson");
+    const course = await this.manageable(ref, actor);
+    const lesson = await LessonModel.findOneAndUpdate(
+      { _id: lessonId, courseId: course._id, isDeleted: false },
+      { $set: { isDeleted: true } },
+      { new: true }
+    ).lean();
+    if (!lesson) throw notFound("Lesson");
   }
 
   static async getPublicLessonNotes(slug: string, lessonId: string) {
@@ -148,8 +269,17 @@ export class CourseService {
     return { notesMarkdown: lesson.notesMarkdown ?? "" };
   }
 
-  private static async manageable(slug: string, actor: Actor) {
-    const course = await CourseModel.findOne({ slug }).select("_id format mentorId").lean();
+  private static async studioCourseWithLessons(courseId: Types.ObjectId | string) {
+    const course = await CourseModel.findOne({ _id: courseId, archivedAt: null }).lean();
+    if (!course) throw notFound("Course");
+    const videos = await LessonModel.find({ courseId: course._id, isDeleted: false }).sort({ order: 1 }).lean();
+    return studioCourseView(course, videos);
+  }
+
+  private static async manageable(ref: { slug?: string; courseId?: string }, actor: Actor) {
+    if (ref.courseId && !isValidObjectId(ref.courseId)) throw notFound("Course");
+    const filter = ref.courseId ? { _id: ref.courseId, archivedAt: null } : { slug: ref.slug, archivedAt: null };
+    const course = await CourseModel.findOne(filter).select("_id format mentorId").lean();
     if (!course) throw notFound("Course");
     await this.assertCanManage(course.mentorId, actor);
     return course;

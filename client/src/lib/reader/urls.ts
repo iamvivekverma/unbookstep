@@ -34,11 +34,17 @@ export type ImageSource =
   | { kind: "blocked" };
 
 const DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|avif|svg\+xml);base64,[A-Za-z0-9+/=]+$/i;
+const API_MEDIA_BASE = `${(process.env.NEXT_PUBLIC_API_URL || "http://localhost:5001/api/v1").replace(/\/$/, "")}/media/images/`;
+const UPLOADED_API_IMAGE = new RegExp(
+  `^${API_MEDIA_BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[a-f0-9]{24}$`,
+  "i"
+);
 
 /**
- * Pictures in a lesson may come from this site (/images/diagram.png) or be embedded (data:image/png;base64,...).
- * A picture on another website is not loaded: the page's security policy blocks it, and loading it would tell
- * that website who is reading, which this site promises not to do. It is shown as a link to the picture.
+ * Pictures in a lesson may come from this site (/images/diagram.png), uploaded studio media on
+ * our API server (/media/images/<id>), or embedded data URIs. Pictures on arbitrary third-party
+ * websites are not loaded: the page's security policy blocks them, and loading them would tell
+ * that website who is reading. They are shown as external links instead.
  */
 export function classifyImage(src: string): ImageSource {
   const value = src.trim();
@@ -47,6 +53,7 @@ export function classifyImage(src: string): ImageSource {
   if (DATA_IMAGE.test(bare)) return { kind: "local", src: bare };
   if (/^[\\/]{2}/.test(bare) || /^\/\\/.test(bare)) return { kind: "blocked" };
   if (bare.startsWith("/")) return { kind: "local", src: value };
+  if (UPLOADED_API_IMAGE.test(bare)) return { kind: "local", src: bare };
   if (/^https?:\/\//i.test(bare)) return { kind: "external", src: value };
   return { kind: "blocked" };
 }

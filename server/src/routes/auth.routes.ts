@@ -21,6 +21,7 @@ router.post("/login", requireCsrf, authIpRateLimit, authRateLimit, validate({ bo
 router.post("/refresh", requireCsrf, createRateLimit({ windowMs: 60_000, limit: 30 }), asyncHandler(AuthController.refreshToken));
 router.post("/logout", requireCsrf, asyncHandler(AuthController.logout));
 router.get("/me", authenticate, asyncHandler(AuthController.getMe));
+router.get("/admin-gate", createRateLimit({ windowMs: 60_000, limit: 60 }, "rl:admin-gate:"), asyncHandler(AuthController.checkAdminGate));
 router.post("/forgot-password", requireCsrf, authIpRateLimit, authRateLimit, validate({ body: emailSchema }), asyncHandler(AuthController.forgotPassword));
 router.post("/reset-password", requireCsrf, authIpRateLimit, authRateLimit, validate({ body: resetPasswordSchema }), asyncHandler(AuthController.resetPassword));
 router.get("/oauth/:provider", validate({ params: z.object({ provider: z.enum(["google", "apple"]) }) }), asyncHandler(AuthController.beginOAuth));

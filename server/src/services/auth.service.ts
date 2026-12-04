@@ -11,6 +11,7 @@ import { OneTimeTokenModel, type OneTimeTokenPurpose } from "../models/OneTimeTo
 import { UserModel, UserRole, UserStatus, type UserDocument } from "../models/User.model.js";
 import { MentorApplicationModel } from "../models/MentorApplication.model.js";
 import { MentorModel } from "../models/Mentor.model.js";
+import { isAdminAllowed } from "../middlewares/rbac.js";
 import { ApiError } from "../utils/api-error.js";
 import { op } from "../utils/mongo.js";
 import { EmailService } from "./email.service.js";
@@ -63,17 +64,19 @@ export class AuthService {
     return { ip: req.ip, userAgent: req.get("user-agent") };
   }
 
-  static async linkApprovedMentor(userId: unknown, email: string): Promise<void> {
+  static async linkApprovedMentor(userId: unknown, email: string): Promise<boolean> {
     try {
-      const app = await MentorApplicationModel.findOne({ email: email.toLowerCase(), status: "approved" });
-      if (!app) return;
-      await MentorModel.updateOne(
-        { userId: null, $or: [{ sourceApplicationId: app._id }, ...(app.channelUrl ? [{ youtubeUrl: app.channelUrl }] : [])] },
+      const app = await MentorApplicationModel.findOne({ email: email.toLowerCase(), status: "approved", emailVerifiedAt: op({ $ne: null }) });
+      if (!app) return false;
+      const linkedMentor = await MentorModel.updateOne(
+        { userId: null, sourceApplicationId: app._id },
         { $set: { userId } }
       );
-      await UserModel.updateOne({ _id: userId, role: UserRole.STUDENT }, { $set: { role: UserRole.MENTOR } });
+      const promotedUser = await UserModel.updateOne({ _id: userId, role: UserRole.STUDENT }, { $set: { role: UserRole.MENTOR } });
+      return linkedMentor.modifiedCount > 0 || promotedUser.modifiedCount > 0;
     } catch (err) {
       logger.error({ err, userId, email }, "failed to link approved mentor profile");
+      return false;
     }
   }
 
@@ -163,17 +166,38 @@ export class AuthService {
     if (user.status === UserStatus.PENDING_VERIFICATION) throw new ApiError(403, "EMAIL_NOT_VERIFIED", "Verify your email before signing in.");
     if (user.status !== UserStatus.ACTIVE) throw new ApiError(403, "ACCOUNT_RESTRICTED", "This account is unavailable.");
     await this.syncAdminRole(user);
-    return this.createSession(user, context);
+    const linked = await this.linkApprovedMentor(user._id, user.email);
+    const current = linked ? (await UserModel.findById(user._id)) ?? user : user;
+    return this.createSession(current, context);
+  }
+
+  private static signAdminGateToken(user: UserDocument): string | null {
+    if (!isAdminAllowed(user.email, user.role)) return null;
+    return jwt.sign(
+      { sub: String(user._id), tv: user.tokenVersion, purpose: "admin_gate" },
+      env.JWT_ACCESS_SECRET,
+      { expiresIn: `${env.REFRESH_TOKEN_TTL_DAYS}d` }
+    );
   }
 
   static async createSession(user: UserDocument, context: ReturnType<typeof AuthService.requestContext>) {
     const refresh = await TokenService.createRefreshToken(user, context);
-    return { user: this.publicUser(user), accessToken: TokenService.generateAccessToken(TokenService.payloadFor(user)), refreshToken: refresh.rawToken };
+    return {
+      user: this.publicUser(user),
+      accessToken: TokenService.generateAccessToken(TokenService.payloadFor(user)),
+      refreshToken: refresh.rawToken,
+      adminGateToken: this.signAdminGateToken(user),
+    };
   }
 
   static async refresh(rawToken: string, context: ReturnType<typeof AuthService.requestContext>) {
     const rotated = await TokenService.rotateRefreshToken(rawToken, context);
-    return { user: this.publicUser(rotated.user), accessToken: TokenService.generateAccessToken(TokenService.payloadFor(rotated.user)), refreshToken: rotated.rawToken };
+    return {
+      user: this.publicUser(rotated.user),
+      accessToken: TokenService.generateAccessToken(TokenService.payloadFor(rotated.user)),
+      refreshToken: rotated.rawToken,
+      adminGateToken: this.signAdminGateToken(rotated.user),
+    };
   }
 
   static async forgotPassword(email: string): Promise<void> {
@@ -227,7 +251,9 @@ export class AuthService {
     if (linked) {
       const existing = await UserModel.findById(linked.userId);
       if (!existing || existing.status !== UserStatus.ACTIVE) throw new ApiError(403, "ACCOUNT_RESTRICTED", "This account is unavailable.");
-      return this.syncAdminRole(existing);
+      await this.syncAdminRole(existing);
+      const upgraded = await this.linkApprovedMentor(existing._id, existing.email);
+      return upgraded ? (await UserModel.findById(existing._id)) ?? existing : existing;
     }
 
     let user = await UserModel.findOne({ email: profile.email });
@@ -259,9 +285,12 @@ export class AuthService {
       await TokenService.revokeAllForUser(String(user._id));
       await this.linkApprovedMentor(user._id, user.email);
       user = (await UserModel.findById(user._id))!;
+    } else {
+      await this.linkApprovedMentor(user._id, user.email);
     }
     await OAuthAccountModel.create({ userId: user._id, provider: profile.provider, providerAccountId: profile.subject });
-    return this.syncAdminRole(user);
+    await this.syncAdminRole(user);
+    return (await UserModel.findById(user._id)) ?? user;
   }
 
   private static async sendPasswordReset(user: UserDocument): Promise<void> {

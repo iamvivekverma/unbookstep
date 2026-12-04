@@ -45,16 +45,19 @@ export default function SyllabusAssign({ value, onChange, lessons, courseTitle }
       <div className="sx">
         <div className="sx-empty">
           <strong>This course has no lessons yet.</strong>
-          <p>Add the videos first. Then come back here and link each one to the topic it teaches.</p>
+          <p>Add the lessons first. Then come back here and link each one to the topic it teaches.</p>
         </div>
       </div>
     );
   }
 
+  const targetModule = Math.min(newTopicModule, Math.max(0, syllabus.modules.length - 1));
+  const hasAnyTopics = syllabus.topicCount > 0;
   const pct = Math.round((analysis.placed / analysis.total) * 100);
   const label = (n: number) => {
     const l = byOrder.get(n);
-    return l ? `Lesson ${n} · ${l.title}` : `Lesson ${n}`;
+    if (!l) return `Lesson ${n}`;
+    return `Lesson ${n} · ${l.title}${l.isPublished === false ? " (Draft)" : ""}`;
   };
 
   function say(text: string) {
@@ -231,7 +234,7 @@ export default function SyllabusAssign({ value, onChange, lessons, courseTitle }
                           <optgroup label="Not in the syllabus yet">
                             {free.map((l) => (
                               <option key={l.order} value={l.order}>
-                                {l.order} · {l.title}
+                                {l.order} · {l.title}{l.isPublished === false ? " (Draft)" : ""}
                               </option>
                             ))}
                           </optgroup>
@@ -240,7 +243,7 @@ export default function SyllabusAssign({ value, onChange, lessons, courseTitle }
                           <optgroup label="Already used by another topic">
                             {taken.map((l) => (
                               <option key={l.order} value={l.order}>
-                                {l.order} · {l.title}
+                                {l.order} · {l.title}{l.isPublished === false ? " (Draft)" : ""}
                               </option>
                             ))}
                           </optgroup>
@@ -261,7 +264,7 @@ export default function SyllabusAssign({ value, onChange, lessons, courseTitle }
           {syllabus.modules.length > 1 && (
             <label className="sx-newin">
               New topics go in
-              <select value={newTopicModule} onChange={(e) => setNewTopicModule(Number(e.target.value))}>
+              <select value={targetModule} onChange={(e) => setNewTopicModule(Number(e.target.value))}>
                 {syllabus.modules.map((m, i) => (
                   <option key={m.key} value={i}>
                     {m.title}
@@ -275,33 +278,47 @@ export default function SyllabusAssign({ value, onChange, lessons, courseTitle }
               <li key={l.order}>
                 <span className="sx-unplaced-name">
                   <b>{l.order}</b> {l.title}
+                  {l.isPublished === false ? <span className="studio-draft"> · Draft</span> : null}
                 </span>
-                <select
-                  aria-label={`Put lesson ${l.order} in a topic`}
-                  value=""
-                  onChange={(e) => {
-                    const line = Number(e.target.value);
-                    const t = topicAt.get(line);
-                    if (t) setLessons(line, [...t.lessons, l.order]);
-                  }}
-                >
-                  <option value="">Put in a topic…</option>
-                  {syllabus.modules.map((m) => (
-                    <optgroup key={m.key} label={m.title}>
-                      {m.topics.map((t) => (
-                        <option key={t.line} value={t.line}>
-                          {t.text}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-                <button type="button" onClick={() => onChange(addTopic(value, newTopicModule, l.title, [l.order]))}>
-                  New topic
-                </button>
+                {hasAnyTopics && (
+                  <select
+                    aria-label={`Put lesson ${l.order} in a topic`}
+                    value=""
+                    onChange={(e) => {
+                      const line = Number(e.target.value);
+                      const t = topicAt.get(line);
+                      if (t) setLessons(line, [...t.lessons, l.order]);
+                    }}
+                  >
+                    <option value="">Put in a topic…</option>
+                    {syllabus.modules.map((m) => (
+                      <optgroup key={m.key} label={m.title}>
+                        {m.topics.map((t) => (
+                          <option key={t.line} value={t.line}>
+                            {t.text}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                )}
+                {syllabus.modules.length > 0 ? (
+                  <button type="button" onClick={() => onChange(addTopic(value, targetModule, l.title, [l.order]))}>
+                    New topic
+                  </button>
+                ) : null}
               </li>
             ))}
           </ul>
+          {syllabus.modules.length === 0 ? (
+            <p className="sx-muted" style={{ marginTop: 10 }}>
+              Create a module first, or click{" "}
+              <button type="button" className="studio-link" onClick={startFromLessons}>
+                Start from my lessons
+              </button>{" "}
+              above.
+            </p>
+          ) : null}
         </section>
       )}
     </div>

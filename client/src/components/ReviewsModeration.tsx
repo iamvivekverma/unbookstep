@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, EyeOff, Trash2 } from "lucide-react";
 import apiClient, { ApiClientError } from "@/api/client";
 import { useConfirm } from "./ConfirmDialog";
+import PaginationBar from "./admin/PaginationBar";
 import { parseApiDate } from "@/lib/date";
 
 type Review = {
@@ -17,6 +18,9 @@ type Review = {
 
 type Filter = "pending" | "published" | "all";
 
+type PageMeta = { page: number; limit: number; total: number; totalPages: number };
+const REVIEWS_LIMIT = 20;
+
 /**
  * Learner reviews are held back until an admin approves them. This is that queue:
  * approve to show a review on the home page, hide it again, or delete it for good.
@@ -24,26 +28,41 @@ type Filter = "pending" | "published" | "all";
 export default function ReviewsModeration() {
   const confirmDialog = useConfirm();
   const [filter, setFilter] = useState<Filter>("pending");
+  const [page, setPage] = useState(1);
   const [items, setItems] = useState<Review[]>([]);
+  const [meta, setMeta] = useState<PageMeta>({ page: 1, limit: REVIEWS_LIMIT, total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; type: "success" | "error" } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (targetFilter: Filter = filter, targetPage: number = page) => {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     setLoading(true);
     try {
-      const data = await apiClient.request<{ items: Review[] }>(`/admin/reviews?status=${filter}&limit=50`);
-      setItems(data.items);
-    } catch (error) {
+      const data = await apiClient.request<{ items: Review[]; meta?: PageMeta }>(
+        `/admin/reviews?status=${targetFilter}&page=${targetPage}&limit=${REVIEWS_LIMIT}`,
+        { signal: ctrl.signal }
+      );
+      setItems(data.items ?? []);
+      if (data.meta) setMeta(data.meta);
+    } catch (error: any) {
+      if (error?.name === "AbortError") return;
       setNotice({ text: error instanceof ApiClientError ? error.message : "Could not load reviews.", type: "error" });
     } finally {
-      setLoading(false);
+      if (abortRef.current === ctrl) {
+        abortRef.current = null;
+        setLoading(false);
+      }
     }
-  }, [filter]);
+  }, [filter, page]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void load(filter, page);
+    return () => abortRef.current?.abort();
+  }, [filter, page, load]);
 
   async function setPublished(review: Review, isPublished: boolean) {
     setBusyId(review.id);
@@ -85,7 +104,10 @@ export default function ReviewsModeration() {
           <button
             key={tab}
             type="button"
-            onClick={() => setFilter(tab)}
+            onClick={() => {
+              setFilter(tab);
+              setPage(1);
+            }}
             className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
               filter === tab ? "bg-[var(--ink)] text-[var(--bg)]" : "text-muted hover:text-ink hover:bg-[var(--nav-hover)]"
             }`}
@@ -141,6 +163,16 @@ export default function ReviewsModeration() {
           ))}
         </ul>
       )}
+
+      {!loading ? (
+        <PaginationBar
+          page={meta.page}
+          totalPages={meta.totalPages}
+          summary={`Page ${meta.page} of ${meta.totalPages} (${meta.total} total)`}
+          disabled={loading}
+          onPageChange={setPage}
+        />
+      ) : null}
     </div>
   );
 }

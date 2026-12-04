@@ -110,6 +110,9 @@ export function validateLessonForm(form: LessonForm): FormProblems {
   } else if (form.isPublished && !form.notesMarkdown.trim()) {
     problems.notesMarkdown = "A published written lesson needs some text. Save it as a draft until it is ready.";
   }
+  if (form.notesMarkdown.length > 100_000) {
+    problems.notesMarkdown = "Keep lesson text under 100,000 characters.";
+  }
   return problems;
 }
 

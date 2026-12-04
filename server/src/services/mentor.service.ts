@@ -9,20 +9,20 @@ import { ApiError, notFound } from "../utils/api-error.js";
 import { paginationMeta } from "../utils/pagination.js";
 
 const toSlug = (name: string) => name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 110) || "mentor";
-const normalizeChannelUrl = (url: string) => url.trim().toLowerCase().replace(/\/+$/, "");
+const PUBLIC_MENTOR_FIELDS = "name slug title bio avatarUrl youtubeChannel youtubeUrl subscribers topics rating reviewsCount studentsCount social isFeatured order createdAt updatedAt";
 
 export class MentorService {
   static async listFeatured(page: number, limit: number) {
     const filter = { isFeatured: true };
     const [items, total] = await Promise.all([
-      MentorModel.find(filter).sort({ order: 1, name: 1 }).skip((page - 1) * limit).limit(limit).lean(),
+      MentorModel.find(filter).select(PUBLIC_MENTOR_FIELDS).sort({ order: 1, name: 1 }).skip((page - 1) * limit).limit(limit).lean(),
       MentorModel.countDocuments(filter),
     ]);
     return { items, meta: paginationMeta(page, limit, total) };
   }
 
   static async getBySlug(slug: string) {
-    const mentor = await MentorModel.findOne({ slug }).lean();
+    const mentor = await MentorModel.findOne({ slug }).select(PUBLIC_MENTOR_FIELDS).lean();
     if (!mentor) throw notFound("Mentor");
     return mentor;
   }
@@ -99,52 +99,82 @@ export class MentorService {
 
   static async listApplications(status: "pending" | "approved" | "rejected" | "all" | undefined, page: number, limit: number) {
     const filter = status && status !== "all" ? { status } : {};
-    const [items, total] = await Promise.all([
-      MentorApplicationModel.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+    const [items, total, statusBuckets] = await Promise.all([
+      MentorApplicationModel.find(filter)
+        .populate<{ reviewedBy: { _id: unknown; name?: string | null; email?: string | null } | null }>("reviewedBy", "name email")
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
       MentorApplicationModel.countDocuments(filter),
+      MentorApplicationModel.aggregate<{ _id: string; count: number }>([
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ]),
     ]);
+    const bucketMap = new Map(statusBuckets.map((entry) => [entry._id, entry.count] as const));
+    const pending = bucketMap.get("pending") ?? 0;
+    const approved = bucketMap.get("approved") ?? 0;
+    const rejected = bucketMap.get("rejected") ?? 0;
+
     return {
-      items: items.map((application) => ({
-        id: application._id.toString(),
-        name: application.name,
-        email: application.email,
-        roleTitle: application.roleTitle ?? null,
-        youtubeChannel: application.youtubeChannel ?? null,
-        channelUrl: application.channelUrl ?? null,
-        portfolioUrl: application.portfolioUrl ?? null,
-        subscribers: application.subscribers ?? null,
-        topics: application.topics,
-        bio: application.bio ?? null,
-        socialLinks: application.socialLinks ?? null,
-        // False for applications sent before email codes existed: the address was never proven.
-        emailVerified: Boolean(application.emailVerifiedAt),
-        status: application.status,
-        notes: application.notes ?? null,
-        reviewedAt: application.reviewedAt?.toISOString() ?? null,
-        reviewedBy: application.reviewedBy?.toString() ?? null,
-        createdAt: application.createdAt.toISOString(),
-      })),
+      items: items.map((application) => {
+        const reviewer = application.reviewedBy;
+        const reviewedByLabel = reviewer && typeof reviewer === "object" && "name" in reviewer
+          ? [reviewer.name, reviewer.email ? `(${reviewer.email})` : null].filter(Boolean).join(" ") || String(reviewer._id)
+          : application.reviewedBy
+            ? String(application.reviewedBy)
+            : null;
+        return {
+          id: application._id.toString(),
+          name: application.name,
+          email: application.email,
+          roleTitle: application.roleTitle ?? null,
+          youtubeChannel: application.youtubeChannel ?? null,
+          channelUrl: application.channelUrl ?? null,
+          portfolioUrl: application.portfolioUrl ?? null,
+          subscribers: application.subscribers ?? null,
+          topics: application.topics,
+          bio: application.bio ?? null,
+          socialLinks: application.socialLinks ?? null,
+          // False for applications sent before email codes existed: the address was never proven.
+          emailVerified: Boolean(application.emailVerifiedAt),
+          status: application.status,
+          notes: application.notes ?? null,
+          approvalEmailSent: application.approvalEmailSent ?? null,
+          reviewedAt: application.reviewedAt?.toISOString() ?? null,
+          reviewedBy: reviewedByLabel,
+          createdAt: application.createdAt.toISOString(),
+        };
+      }),
+      counts: {
+        total: pending + approved + rejected,
+        pending,
+        approved,
+        rejected,
+      },
       meta: paginationMeta(page, limit, total),
     };
   }
 
-  static async approve(applicationId: string, adminId: string) {
+  static async approve(applicationId: string, adminId: string, options?: { allowUnverified?: boolean }) {
     const application = await MentorApplicationModel.findById(applicationId);
     if (!application) throw notFound("Mentor application");
     if (application.status === "approved") throw new ApiError(409, "APPLICATION_ALREADY_APPROVED", "This application has already been approved.");
+    if (!application.emailVerifiedAt && !options?.allowUnverified) {
+      throw new ApiError(400, "EMAIL_NOT_VERIFIED", "This application's email address was never verified. Confirm ownership before approving.");
+    }
 
     const user = await UserModel.findOne({ email: application.email });
 
-    // Reuse an existing profile only when we can prove it is the same person: the same account,
-    // the same channel, or the same GitHub. Never match on display name: two different people
-    // can share a name, and that would hand one of them the other's profile.
-    const channelUrl = application.channelUrl ? normalizeChannelUrl(application.channelUrl) : "";
-    const sameIdentity = [
-      ...(user ? [{ userId: user._id }] : []),
-      ...(channelUrl ? [{ youtubeUrl: application.channelUrl! }, { youtubeUrl: channelUrl }, { youtubeUrl: `${channelUrl}/` }] : []),
-      ...(application.socialLinks?.github ? [{ "social.github": application.socialLinks.github }] : []),
-    ];
-    let mentor = sameIdentity.length ? await MentorModel.findOne({ $or: sameIdentity }) : null;
+    // Match an existing mentor profile strictly by verified account ownership or prior linkage
+    // to this application — never by user-supplied URLs like channelUrl or GitHub.
+    let mentor = user ? await MentorModel.findOne({ userId: user._id }) : null;
+    if (!mentor) {
+      mentor = await MentorModel.findOne({ sourceApplicationId: application._id });
+    }
+    if (mentor?.userId && user && !mentor.userId.equals(user._id)) {
+      throw new ApiError(409, "MENTOR_ACCOUNT_MISMATCH", "This mentor profile is already linked to a different user account.");
+    }
 
     if (!mentor) {
       const base = toSlug(application.name);
@@ -172,6 +202,7 @@ export class MentorService {
       });
     } else if (user && !mentor.userId) {
       mentor.userId = user._id as never;
+      if (!mentor.sourceApplicationId) mentor.sourceApplicationId = application._id as never;
       await mentor.save();
     }
 
@@ -200,6 +231,7 @@ export class MentorService {
     } catch (error) {
       logger.error({ err: error, applicationId }, "mentor approval email failed");
     }
+    await MentorApplicationModel.updateOne({ _id: application._id }, { $set: { approvalEmailSent: emailSent } });
     return { ...mentor.toObject(), emailSent };
   }
 

@@ -2,50 +2,27 @@ import { isValidObjectId } from "mongoose";
 import { AdminAuditLogModel } from "../models/AdminAuditLog.model.js";
 import { CourseModel } from "../models/Course.model.js";
 import { LessonModel } from "../models/Lesson.model.js";
+import { MentorModel } from "../models/Mentor.model.js";
 import { UserModel } from "../models/User.model.js";
 import { PostModel, ReplyModel } from "../models/Community.model.js";
 import { LearningProgressModel } from "../models/Learning.model.js";
 import { ApiError, notFound } from "../utils/api-error.js";
-import { op } from "../utils/mongo.js";
-import { resolveKind } from "../utils/lesson-content.js";
+import { isDuplicateKeyError, op } from "../utils/mongo.js";
+import { groupStudioLessonsByCourse, studioCourseView, studioLessonView } from "../utils/studio-view.js";
 import { LessonAuthoring } from "./lesson-authoring.service.js";
 import type { LessonCreateInput, LessonPatch } from "./lesson-planning.js";
 
 type CourseInput = Record<string, unknown>;
 
 const asId = (value: unknown) => String(value);
-const asDate = (value: Date | null | undefined) => value?.toISOString() ?? null;
-
-function courseView(course: Record<string, any>, videos: Record<string, any>[]) {
-  return {
-    id: asId(course._id),
-    slug: course.slug,
-    title: course.title,
-    tagline: course.tagline,
-    description: course.description,
-    playlistUrl: course.playlistUrl ?? null,
-    startDate: asDate(course.startDate),
-    isPublished: Boolean(course.isPublished),
-    order: course.order,
-    language: course.language ?? "Hindi",
-    format: course.format ?? "both",
-    syllabusMarkdown: course.syllabusMarkdown ?? null,
-    videoCount: videos.length,
-    videos: videos.map((video) => lessonView(video)),
-  };
-}
 
 export class AdminService {
   static async dashboard() {
     const activeCourseFilter = { archivedAt: null };
-    const [courses, lessons, courseCount, publishedCourses, videoCount, users, posts, replies, completions, activity] = await Promise.all([
+    const [courses, lessonsByCourse, mentors, courseCount, publishedCourses, videoCount, users, posts, replies, completions, activity] = await Promise.all([
       CourseModel.find(activeCourseFilter).sort({ order: 1, title: 1 }).lean(),
-      LessonModel.aggregate<Record<string, any>>([
-        { $match: { isDeleted: false } },
-        { $addFields: { hasNotes: { $gt: [{ $strLenCP: { $ifNull: ["$notesMarkdown", ""] } }, 0] } } },
-        { $project: { notesMarkdown: 0, description: 0 } },
-        { $sort: { order: 1 } },
-      ]),
+      groupStudioLessonsByCourse(),
+      MentorModel.find().select("name slug title").sort({ name: 1 }).lean(),
       CourseModel.countDocuments(activeCourseFilter),
       CourseModel.countDocuments({ ...activeCourseFilter, isPublished: true }),
       LessonModel.countDocuments({ isDeleted: false }),
@@ -55,13 +32,14 @@ export class AdminService {
       LearningProgressModel.countDocuments({ isCompleted: true }),
       AdminAuditLogModel.find().sort({ createdAt: -1 }).limit(20).lean(),
     ]);
-    const lessonsByCourse = new Map<string, Record<string, any>[]>();
-    for (const lesson of lessons) {
-      const key = asId(lesson.courseId);
-      lessonsByCourse.set(key, [...(lessonsByCourse.get(key) ?? []), lesson]);
-    }
     return {
-      courses: courses.map((course) => courseView(course, lessonsByCourse.get(asId(course._id)) ?? [])),
+      courses: courses.map((course) => studioCourseView(course, lessonsByCourse.get(asId(course._id)) ?? [])),
+      mentors: mentors.map((mentor) => ({
+        id: asId(mentor._id),
+        name: mentor.name,
+        slug: mentor.slug,
+        title: mentor.title,
+      })),
       overview: {
         counts: { courses: courseCount, publishedCourses, videos: videoCount, users, posts, replies, completions },
         activity: activity.map((event) => ({
@@ -72,9 +50,19 @@ export class AdminService {
   }
 
   static async createCourse(input: CourseInput, adminId: string) {
-    const course = await CourseModel.create({ ...input, archivedAt: null });
-    await this.audit(adminId, "course.created", "Course", course._id, `Created course ${course.title}`);
-    return this.courseWithLessons(course._id.toString());
+    if (input.slug === "mine") {
+      throw new ApiError(409, "COURSE_SLUG_TAKEN", "This course address is reserved.", [{ path: "slug", message: "Reserved address." }]);
+    }
+    try {
+      const course = await CourseModel.create({ ...input, archivedAt: null });
+      await this.audit(adminId, "course.created", "Course", course._id, `Created course ${course.title}`);
+      return this.courseWithLessons(course._id.toString());
+    } catch (error) {
+      if (isDuplicateKeyError(error)) {
+        throw new ApiError(409, "COURSE_SLUG_TAKEN", `Another course already uses the address "${String(input.slug ?? "")}".`, [{ path: "slug", message: "Already used." }]);
+      }
+      throw error;
+    }
   }
 
   static async updateCourse(courseId: string, input: CourseInput, adminId: string) {
@@ -85,6 +73,9 @@ export class AdminService {
     const { slug: newSlug, ...rest } = input as CourseInput & { slug?: string };
     const changes: CourseInput = { ...rest };
     if (typeof newSlug === "string" && newSlug !== existing.slug) {
+      if (newSlug === "mine") {
+        throw new ApiError(409, "COURSE_SLUG_TAKEN", "This course address is reserved.", [{ path: "slug", message: "Reserved address." }]);
+      }
       const taken = await CourseModel.exists({ slug: newSlug, _id: op({ $ne: existing._id }) });
       if (taken) throw new ApiError(409, "COURSE_SLUG_TAKEN", `Another course already uses the address "${newSlug}".`, [{ path: "slug", message: "Already used." }]);
       changes.slug = newSlug;
@@ -110,7 +101,7 @@ export class AdminService {
     if (!course) throw notFound("Course");
     const lesson = await LessonAuthoring.create(course, input);
     await this.audit(adminId, "lesson.created", "Lesson", lesson._id, `Added lesson ${lesson.title} to ${course.title}`);
-    return lessonView(lesson);
+    return studioLessonView(lesson);
   }
 
   /** Puts a course's lessons in the order of `lessonIds` (all of them) and renumbers them. */
@@ -128,7 +119,7 @@ export class AdminService {
     if (!isValidObjectId(lessonId)) throw notFound("Lesson");
     const lesson = await LessonModel.findOne({ _id: lessonId, isDeleted: false }).lean();
     if (!lesson) throw notFound("Lesson");
-    return lessonView(lesson);
+    return studioLessonView(lesson);
   }
 
   static async updateLesson(lessonId: string, input: LessonPatch, adminId: string) {
@@ -139,10 +130,11 @@ export class AdminService {
     if (!course) throw notFound("Course");
     const lesson = await LessonAuthoring.update(course, lessonId, input);
     await this.audit(adminId, "lesson.updated", "Lesson", lesson._id, `Updated lesson ${lesson.title}`);
-    return lessonView(lesson);
+    return studioLessonView(lesson);
   }
 
   static async archiveLesson(lessonId: string, adminId: string) {
+    if (!isValidObjectId(lessonId)) throw notFound("Lesson");
     const lesson = await LessonModel.findOneAndUpdate({ _id: lessonId, isDeleted: false }, { $set: { isDeleted: true } }, { new: true }).lean();
     if (!lesson) throw notFound("Lesson");
     await this.audit(adminId, "lesson.archived", "Lesson", lesson._id, `Archived lesson ${lesson.title}`);
@@ -153,32 +145,10 @@ export class AdminService {
     const course = await CourseModel.findOne({ _id: courseId, archivedAt: null }).lean();
     if (!course) throw notFound("Course");
     const videos = await LessonModel.find({ courseId: course._id, isDeleted: false }).sort({ order: 1 }).lean();
-    return courseView(course, videos);
+    return studioCourseView(course, videos);
   }
 
   static async audit(adminId: string, action: string, entityType: string, entityId: unknown, summary: string) {
     await AdminAuditLogModel.create({ adminId, action, entityType, entityId, summary });
   }
-}
-
-/** One lesson as the studio sees it: drafts included, with the kind and address worked out for older lessons. */
-function lessonView(lesson: Record<string, any>) {
-  const kind = resolveKind(lesson);
-  return {
-    id: asId(lesson._id),
-    courseId: asId(lesson.courseId),
-    kind,
-    youtubeId: kind === "video" ? lesson.youtubeId ?? null : null,
-    slug: lesson.slug ?? null,
-    section: lesson.section ?? null,
-    title: lesson.title,
-    description: lesson.description ?? null,
-    order: lesson.order,
-    durationSecs: lesson.durationSecs ?? null,
-    notesMarkdown: lesson.notesMarkdown ?? null,
-    readingMinutes: lesson.readingMinutes ?? null,
-    isPublished: lesson.isPublished !== false,
-    hasNotes: typeof lesson.hasNotes === "boolean" ? lesson.hasNotes : Boolean(String(lesson.notesMarkdown ?? "").trim()),
-    updatedAt: lesson.updatedAt ? new Date(lesson.updatedAt).toISOString() : null,
-  };
 }

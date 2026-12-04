@@ -1,16 +1,17 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { Request, Response } from "express";
+import jwt from "jsonwebtoken";
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
 import { AuthService } from "../services/auth.service.js";
 import { OTP_LENGTH } from "../services/otp.service.js";
 import { TokenService } from "../services/token.service.js";
 import { OAuthAccountModel } from "../models/OAuthAccount.model.js";
-import { UserModel } from "../models/User.model.js";
+import { UserModel, UserStatus } from "../models/User.model.js";
 import { ApiError } from "../utils/api-error.js";
 import { sendNoContent, sendOk } from "../utils/api-response.js";
 import { ensureCsrfToken } from "../middlewares/csrf.js";
-import { isAdminAllowed } from "../middlewares/rbac.js";
+import { isAdminAllowed, normalizedIp } from "../middlewares/rbac.js";
 import { AccountService } from "../services/account.service.js";
 
 const accessCookieOptions = {
@@ -41,12 +42,29 @@ const sessionHintCookieOptions = {
   maxAge: env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
   ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
 };
+const adminGateCookieOptions = {
+  httpOnly: true,
+  secure: env.isProduction,
+  sameSite: "lax" as const,
+  path: "/admin",
+  maxAge: env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
+  ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+};
+const adminGateClearOptions = {
+  path: "/admin",
+  ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+};
 const oauthCookieOptions = { httpOnly: true, secure: env.isProduction, sameSite: "lax" as const, path: env.API_PREFIX, signed: true, maxAge: 10 * 60 * 1000, ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}) };
 
-function setSessionCookies(res: Response, session: { accessToken: string; refreshToken: string }) {
+function setSessionCookies(res: Response, session: { accessToken: string; refreshToken: string; adminGateToken?: string | null }) {
   res.cookie("accessToken", session.accessToken, accessCookieOptions);
   res.cookie("refreshToken", session.refreshToken, refreshCookieOptions);
   res.cookie("ub_session", "1", sessionHintCookieOptions);
+  if (session.adminGateToken) {
+    res.cookie("ub_admin_gate", session.adminGateToken, adminGateCookieOptions);
+  } else {
+    res.clearCookie("ub_admin_gate", adminGateClearOptions);
+  }
 }
 
 function clearSessionCookies(res: Response) {
@@ -56,6 +74,7 @@ function clearSessionCookies(res: Response) {
   res.clearCookie("accessToken", apiClear);
   res.clearCookie("refreshToken", apiClear);
   res.clearCookie("ub_session", rootClear);
+  res.clearCookie("ub_admin_gate", adminGateClearOptions);
 }
 
 export class AuthController {
@@ -114,6 +133,38 @@ export class AuthController {
       user: { ...req.user, isAdmin: isAdminAllowed(req.user.email, req.user.role) },
       csrfToken: ensureCsrfToken(req, res),
     });
+  }
+
+  /**
+   * Verifies the HttpOnly `ub_admin_gate` cookie so Next.js `/admin*` stealth gating never relies
+   * on the client-readable/forgeable `ub_session=1` hint when the short-lived access token expires.
+   */
+  static async checkAdminGate(req: Request, res: Response): Promise<void> {
+    res.setHeader("Cache-Control", "private, no-store, max-age=0");
+    res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    const rawToken = typeof req.cookies?.ub_admin_gate === "string" ? req.cookies.ub_admin_gate.trim() : "";
+    if (!rawToken) {
+      res.status(401).json({ ok: false, error: { code: "UNAUTHENTICATED", message: "Admin gate cookie missing." } });
+      return;
+    }
+    try {
+      const decoded = jwt.verify(rawToken, env.JWT_ACCESS_SECRET) as { sub?: string; tv?: number; purpose?: string };
+      if (decoded.purpose !== "admin_gate" || !decoded.sub || typeof decoded.tv !== "number") {
+        throw new Error("Invalid admin gate payload");
+      }
+      const user = await UserModel.findById(decoded.sub).select("email role status tokenVersion").lean();
+      if (!user || user.status !== UserStatus.ACTIVE || user.tokenVersion !== decoded.tv || !isAdminAllowed(user.email, user.role)) {
+        throw new Error("Admin gate revoked");
+      }
+      if (env.ADMIN_ALLOWED_IPS.size > 0 && !env.ADMIN_ALLOWED_IPS.has(normalizedIp(req.ip))) {
+        res.status(403).json({ ok: false, error: { code: "FORBIDDEN", message: "Admin access is not allowed from this network address." } });
+        return;
+      }
+      sendOk(res, { canRefresh: true });
+    } catch {
+      res.clearCookie("ub_admin_gate", adminGateClearOptions);
+      res.status(401).json({ ok: false, error: { code: "UNAUTHENTICATED", message: "Admin gate is invalid." } });
+    }
   }
 
   static csrf(req: Request, res: Response): void {

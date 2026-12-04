@@ -41,7 +41,8 @@ export class MentorController {
 
   static async approveApplication(req: Request, res: Response): Promise<void> {
     if (!req.user) throw new ApiError(401, "UNAUTHENTICATED", "Authentication is required.");
-    sendOk(res, { mentor: await MentorService.approve(String(req.params.id), req.user.id), message: "Mentor application approved." });
+    const allowUnverified = req.body?.allowUnverified === true;
+    sendOk(res, { mentor: await MentorService.approve(String(req.params.id), req.user.id, { allowUnverified }), message: "Mentor application approved." });
   }
 
   static async rejectApplication(req: Request, res: Response): Promise<void> {

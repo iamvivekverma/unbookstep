@@ -132,6 +132,7 @@ function UserMenu({
   }
 
   const isAdmin = session.user.role === "admin";
+  const isMentor = session.user.role === "mentor";
 
   if (variant === "mobile") {
     return (
@@ -155,26 +156,41 @@ function UserMenu({
           <ChevronRight aria-hidden="true" className="ml-auto size-4 text-[var(--muted)]" />
         </Link>
 
-        {isAdmin && (
+        {(isAdmin || isMentor) && (
           <div className="flex flex-col gap-0.5 my-2 pt-2 border-t border-[var(--line-soft)]">
-            <Link
-              href="/admin"
-              className={cn(
-                "flex items-center justify-between rounded-lg px-3 py-2 text-[14px] text-[var(--ink)] hover:bg-[var(--nav-hover)] transition-colors",
-                FOCUS
-              )}
-            >
-              <span>Course Studio</span>
-            </Link>
-            <Link
-              href="/admin/ai"
-              className={cn(
-                "flex items-center justify-between rounded-lg px-3 py-2 text-[14px] text-[var(--ink)] hover:bg-[var(--nav-hover)] transition-colors",
-                FOCUS
-              )}
-            >
-              <span>AI Assistant</span>
-            </Link>
+            {isAdmin && (
+              <>
+                <Link
+                  href="/admin"
+                  className={cn(
+                    "flex items-center justify-between rounded-lg px-3 py-2 text-[14px] text-[var(--ink)] hover:bg-[var(--nav-hover)] transition-colors",
+                    FOCUS
+                  )}
+                >
+                  <span>Course Studio</span>
+                </Link>
+                <Link
+                  href="/admin/ai"
+                  className={cn(
+                    "flex items-center justify-between rounded-lg px-3 py-2 text-[14px] text-[var(--ink)] hover:bg-[var(--nav-hover)] transition-colors",
+                    FOCUS
+                  )}
+                >
+                  <span>AI Assistant</span>
+                </Link>
+              </>
+            )}
+            {isMentor && (
+              <Link
+                href="/mentor/studio"
+                className={cn(
+                  "flex items-center justify-between rounded-lg px-3 py-2 text-[14px] text-[var(--ink)] hover:bg-[var(--nav-hover)] transition-colors",
+                  FOCUS
+                )}
+              >
+                <span>Mentor Studio</span>
+              </Link>
+            )}
           </div>
         )}
 
@@ -204,6 +220,21 @@ function UserMenu({
           )}
         >
           Studio
+        </Link>
+      )}
+      {isMentor && (
+        <Link
+          href="/mentor/studio"
+          title="Open Mentor Studio"
+          className={cn(
+            "nav-glass-button flex h-8 shrink-0 items-center justify-center rounded-full px-3",
+            "[font-family:var(--font-sans)]",
+            "text-[12px] font-medium tracking-[-0.01em]",
+            "text-[var(--ink)]",
+            FOCUS
+          )}
+        >
+          Mentor Studio
         </Link>
       )}
 

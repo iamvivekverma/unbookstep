@@ -3,7 +3,7 @@ import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
 import { UserRole } from "../models/User.model.js";
 
-function normalizedIp(ip: string | undefined): string {
+export function normalizedIp(ip: string | undefined): string {
   return (ip ?? "").trim().replace(/^::ffff:/i, "");
 }
 

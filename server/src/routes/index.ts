@@ -8,6 +8,7 @@ import learningRoutes from "./learning.routes.js";
 import adminRoutes from "./admin.routes.js";
 import studentAiRoutes from "./student-ai.routes.js";
 import adminAiRoutes from "./admin-ai.routes.js";
+import mediaRoutes from "./media.routes.js";
 
 const apiRouter = Router();
 
@@ -18,6 +19,7 @@ apiRouter.use("/learning", learningRoutes);
 apiRouter.use("/admin", adminRoutes);
 apiRouter.use("/admin/ai", adminAiRoutes);
 apiRouter.use("/assistant", studentAiRoutes);
+apiRouter.use("/media", mediaRoutes);
 apiRouter.use("/", communityRoutes);
 
 apiRouter.get("/health/live", (_req, res) => {

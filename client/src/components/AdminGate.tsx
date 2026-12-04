@@ -52,7 +52,12 @@ export default function AdminGate({
     );
   }
 
-  if (status === "unauthenticated" || !data?.user || data.user.role !== "admin") {
+  const isAllowedAdmin =
+    status !== "unauthenticated" &&
+    data?.user &&
+    data.user.role === "admin" &&
+    (data.user as { isAdmin?: boolean }).isAdmin !== false;
+  if (!isAllowedAdmin || !data?.user) {
     return <StealthNotFound />;
   }
 

@@ -22,7 +22,7 @@ const mentorApplicationBase = z.object({
 /** "Send me a code": the whole form is checked first, so nobody gets an email for a form that would be refused. Nothing is saved. */
 export const mentorApplicationCodeRequestSchema = mentorApplicationBase.extend({ email: permanentEmail }).strict();
 /** The final submit: the same form plus the 6-digit code that proves the email address is theirs. */
-export const mentorApplicationSchema = mentorApplicationBase.extend({ code: otpCode }).strict();
+export const mentorApplicationSchema = mentorApplicationBase.extend({ email: permanentEmail, code: otpCode }).strict();
 export const applicationListQuerySchema = z.object({ status: z.enum(["pending", "approved", "rejected", "all"]).optional(), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) }).strict();
 export const applicationIdParamsSchema = z.object({ id: objectId });
 export const rejectionSchema = z.object({ reason: z.string().trim().min(1).max(1_000) }).strict();

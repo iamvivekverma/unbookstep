@@ -23,6 +23,7 @@ export interface IMentorApplication {
   status: "pending" | "approved" | "rejected";
   reviewedBy?: Types.ObjectId | null;
   reviewedAt?: Date | null;
+  approvalEmailSent?: boolean | null;
   notes?: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -56,6 +57,7 @@ const MentorApplicationSchema = new Schema<IMentorApplication>(
     },
     reviewedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
     reviewedAt: { type: Date, default: null },
+    approvalEmailSent: { type: Boolean, default: null },
     notes: { type: String, default: null },
   },
   { timestamps: true, versionKey: false }

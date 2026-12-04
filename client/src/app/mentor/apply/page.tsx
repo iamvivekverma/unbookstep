@@ -6,10 +6,12 @@ import { ArrowRight, CheckCircle2, MailCheck } from "lucide-react";
 import apiClient from "@/api/client";
 import OtpField from "@/components/auth/OtpField";
 import { useCountdown } from "@/features/auth/useCountdown";
+import { useSession } from "@/features/auth/AuthProvider";
 import { errorCode, errorMessage, retryAfter } from "@/lib/api-errors";
 import { OTP_LENGTH, cleanOtp } from "@/lib/otp";
 
 export default function MentorApplyPage() {
+  const { data: session } = useSession();
   const uid = useId();
   const [form, setForm] = useState({
     name: "",
@@ -27,6 +29,7 @@ export default function MentorApplyPage() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [alreadyApproved, setAlreadyApproved] = useState(false);
   const [info, setInfo] = useState("");
   const [step, setStep] = useState<"form" | "code" | "done">("form");
   const [code, setCode] = useState("");
@@ -62,7 +65,7 @@ export default function MentorApplyPage() {
     youtubeChannel: form.youtubeChannel.trim() || undefined,
     channelUrl: form.channelUrl.trim() || undefined,
     subscribers: form.subscribers.trim() || undefined,
-    trap: trap.trim() || undefined,
+    website: trap.trim() || undefined,
   });
 
   async function requestCode(isResend = false) {
@@ -71,25 +74,27 @@ export default function MentorApplyPage() {
       return;
     }
     setError("");
+    setAlreadyApproved(false);
     setInfo("");
     setLoading(true);
 
     try {
-      const res = await apiClient.request<{ message?: string; lifetimeMinutes?: number }>("/mentors/apply/code", {
+      const res = await apiClient.request<{ message?: string; expiresInMinutes?: number; resendAfterSeconds?: number }>("/mentors/apply/code", {
         method: "POST",
         body: JSON.stringify(buildPayload()),
       });
-      setCodeLifetime(res.lifetimeMinutes ?? 10);
-      countdown.start(60);
+      setCodeLifetime(res.expiresInMinutes ?? 10);
+      countdown.start(res.resendAfterSeconds ?? 60);
       setStep("code");
       if (isResend) {
         setInfo("A new 6-digit code has been emailed to you.");
       }
     } catch (err) {
       const code = errorCode(err);
-      if (code === "RATE_LIMITED") {
+      if (code === "RATE_LIMITED" || code === "OTP_COOLDOWN" || code === "OTP_LIMIT") {
         const wait = retryAfter(err);
-        setError(wait ? `Too many requests. Please wait ${wait} seconds.` : "Too many requests. Please wait a few moments and try again.");
+        if (wait) countdown.start(wait);
+        setError(errorMessage(err, wait ? `Too many requests. Please wait ${wait} seconds.` : "Too many requests. Please wait a few moments and try again."));
       } else {
         setError(errorMessage(err, "Could not send verification code. Please check your email and try again."));
       }
@@ -107,6 +112,7 @@ export default function MentorApplyPage() {
 
     setCodeError("");
     setError("");
+    setAlreadyApproved(false);
     setInfo("");
     setLoading(true);
 
@@ -117,15 +123,16 @@ export default function MentorApplyPage() {
       });
       setStep("done");
     } catch (err) {
-      const code = errorCode(err);
-      if (code === "OTP_EXPIRED") {
-        setCodeError("This code has expired. Please request a new one below.");
-      } else if (code === "OTP_INVALID") {
-        setCodeError("Incorrect code. Please double-check the digits from your email.");
-      } else if (code === "OTP_MAX_ATTEMPTS") {
-        setCodeError("Too many incorrect attempts. Please request a new code.");
-      } else if (code === "RATE_LIMITED") {
-        setError("Too many attempts. Please wait a moment before trying again.");
+      const errCode = errorCode(err);
+      if (errCode === "INVALID_OTP" || errCode === "OTP_INVALID" || errCode === "OTP_EXPIRED" || errCode === "OTP_MAX_ATTEMPTS") {
+        setCodeError(errorMessage(err, "Incorrect or expired code. Please check your email or request a new one."));
+      } else if (errCode === "RATE_LIMITED" || errCode === "OTP_COOLDOWN" || errCode === "OTP_LIMIT") {
+        const wait = retryAfter(err);
+        if (wait) countdown.start(wait);
+        setError(errorMessage(err, "Too many attempts. Please wait a moment before trying again."));
+      } else if (errCode === "APPLICATION_ALREADY_APPROVED") {
+        setAlreadyApproved(true);
+        setError(errorMessage(err, "This email is already approved as a mentor."));
       } else {
         setError(errorMessage(err, "Unable to submit your application. Please try again."));
       }
@@ -153,6 +160,14 @@ export default function MentorApplyPage() {
       </div>
 
       <div ref={top} className="scroll-mt-24" />
+      {session?.user?.role === "mentor" ? (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--line-soft)] bg-[var(--surface)] px-5 py-4">
+          <span className="text-sm text-ink">You are already signed in as an approved mentor.</span>
+          <Link href="/mentor/studio" className="button button-primary button-sm">
+            Open Mentor Studio
+          </Link>
+        </div>
+      ) : null}
       {step === "done" ? (
         <div className="rounded-[24px] border border-[var(--line-soft)] bg-[var(--surface)] p-8 sm:p-12 text-center shadow-[var(--card-shadow)]">
           <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-ink/5 text-ink">
@@ -191,8 +206,13 @@ export default function MentorApplyPage() {
           </div>
 
           {error && (
-            <div role="alert" className="p-4 rounded-xl bg-danger/10 border border-danger/25 text-danger text-sm">
-              {error}
+            <div role="alert" className="p-4 rounded-xl bg-danger/10 border border-danger/25 text-danger text-sm flex flex-wrap items-center justify-between gap-2">
+              <span>{error}</span>
+              {alreadyApproved ? (
+                <Link href="/auth/sign-in?returnTo=%2Fmentor%2Fstudio" className="font-semibold underline underline-offset-2 text-ink">
+                  Sign in to Mentor Studio →
+                </Link>
+              ) : null}
             </div>
           )}
           {info && (
@@ -238,8 +258,13 @@ export default function MentorApplyPage() {
       ) : (
         <form onSubmit={handleSubmit} noValidate className="rounded-[24px] border border-[var(--line-soft)] bg-[var(--surface)] p-6 sm:p-10 shadow-[var(--card-shadow)] space-y-6">
           {error && (
-            <div role="alert" className="p-4 rounded-xl bg-danger/10 border border-danger/25 text-danger text-sm">
-              {error}
+            <div role="alert" className="p-4 rounded-xl bg-danger/10 border border-danger/25 text-danger text-sm flex flex-wrap items-center justify-between gap-2">
+              <span>{error}</span>
+              {alreadyApproved ? (
+                <Link href="/auth/sign-in?returnTo=%2Fmentor%2Fstudio" className="font-semibold underline underline-offset-2 text-ink">
+                  Sign in to Mentor Studio →
+                </Link>
+              ) : null}
             </div>
           )}
 
@@ -358,8 +383,8 @@ export default function MentorApplyPage() {
               </div>
             </div>
 
-            {/* Optional YouTube Fields */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+            {/* Optional YouTube & Audience Fields */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
               <div>
                 <label htmlFor={`${uid}-yt-name`} className="block text-[12px] font-medium text-muted mb-1">
                   YouTube Channel Name <span className="opacity-60">(Optional)</span>
@@ -384,6 +409,21 @@ export default function MentorApplyPage() {
                   value={form.channelUrl}
                   onChange={(e) => setForm({ ...form, channelUrl: e.target.value })}
                   placeholder="https://youtube.com/@..."
+                  className="field"
+                />
+              </div>
+
+              <div>
+                <label htmlFor={`${uid}-subscribers`} className="block text-[12px] font-medium text-muted mb-1">
+                  Audience Reach / Subscribers <span className="opacity-60">(Optional)</span>
+                </label>
+                <input
+                  id={`${uid}-subscribers`}
+                  type="text"
+                  maxLength={50}
+                  value={form.subscribers}
+                  onChange={(e) => setForm({ ...form, subscribers: e.target.value })}
+                  placeholder="e.g. 15K Subscribers / Blog readers"
                   className="field"
                 />
               </div>

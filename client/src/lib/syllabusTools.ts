@@ -13,6 +13,7 @@ export interface LessonRef {
   order: number;
   title: string;
   hasNotes?: boolean;
+  isPublished?: boolean;
 }
 
 export type IssueLevel = "error" | "warning" | "info";

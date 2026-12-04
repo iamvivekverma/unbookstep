@@ -90,9 +90,15 @@ export default function AdminAI({ adminEmail }: AdminAIProps) {
   const [notice, setNotice] = useState("");
 
   const abortRef = useRef<AbortController | null>(null);
+  const openAbortRef = useRef<AbortController | null>(null);
+  const chatEpochRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const activeIdRef = useRef<string | null>(null);
   activeIdRef.current = activeId;
+
+  const surfaceError = useCallback((err: unknown, fallback: string) => {
+    setNotice(err instanceof ApiClientError ? err.message : fallback);
+  }, []);
 
   /* ---------------------------------------------------------------- */
   /* Loading                                                           */
@@ -102,23 +108,27 @@ export default function AdminAI({ adminEmail }: AdminAIProps) {
     try {
       const data = await apiClient.request<{ conversations: Conversation[] }>("/admin/ai/conversations");
       setConversations(data.conversations ?? []);
-    } catch {}
-  }, []);
+    } catch (err) {
+      surfaceError(err, "Could not load conversation history.");
+    }
+  }, [surfaceError]);
 
   const loadDrafts = useCallback(async () => {
     try {
       const data = await apiClient.request<{ drafts: Draft[] }>("/admin/ai/drafts");
       setDrafts(data.drafts ?? []);
-    } catch {}
-  }, []);
+    } catch (err) {
+      surfaceError(err, "Could not load draft library.");
+    }
+  }, [surfaceError]);
 
   useEffect(() => {
     loadConversations();
     loadDrafts();
     apiClient.request<{ courses: CourseOption[] }>("/admin/ai/context")
       .then((data) => setCourses(data.courses ?? []))
-      .catch(() => {});
-  }, [loadConversations, loadDrafts]);
+      .catch((err) => surfaceError(err, "Could not load course context."));
+  }, [loadConversations, loadDrafts, surfaceError]);
 
   useEffect(() => {
     if (!notice) return;
@@ -137,7 +147,13 @@ export default function AdminAI({ adminEmail }: AdminAIProps) {
   /* ---------------------------------------------------------------- */
 
   function newChat() {
+    chatEpochRef.current += 1;
     abortRef.current?.abort();
+    abortRef.current = null;
+    openAbortRef.current?.abort();
+    openAbortRef.current = null;
+    setStreaming(false);
+    setLoadingMessages(false);
     setView("chats");
     setActiveId(null);
     setMessages([]);
@@ -149,18 +165,29 @@ export default function AdminAI({ adminEmail }: AdminAIProps) {
 
   async function openConversation(id: string) {
     if (streaming) return;
+    const epoch = ++chatEpochRef.current;
+    openAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    openAbortRef.current = ctrl;
+
     setView("chats");
     setSideOpen(false);
     setActiveId(id);
     setError("");
     setLoadingMessages(true);
     try {
-      const data = await apiClient.request<{ messages: Message[] }>(`/admin/ai/conversations/${encodeURIComponent(id)}`);
+      const data = await apiClient.request<{ messages: Message[] }>(
+        `/admin/ai/conversations/${encodeURIComponent(id)}`,
+        { signal: ctrl.signal }
+      );
+      if (epoch !== chatEpochRef.current) return;
       setMessages(data.messages ?? []);
-    } catch {
+    } catch (err: any) {
+      if (err?.name === "AbortError" || epoch !== chatEpochRef.current) return;
       setError("That conversation could not be loaded.");
     } finally {
-      setLoadingMessages(false);
+      if (epoch === chatEpochRef.current) setLoadingMessages(false);
+      if (openAbortRef.current === ctrl) openAbortRef.current = null;
     }
   }
 
@@ -176,7 +203,9 @@ export default function AdminAI({ adminEmail }: AdminAIProps) {
       await apiClient.request(`/admin/ai/conversations/${encodeURIComponent(id)}`, { method: "DELETE" });
       setConversations((prev) => prev.filter((c) => c.id !== id));
       if (activeIdRef.current === id) newChat();
-    } catch {}
+    } catch (err) {
+      surfaceError(err, "Could not delete that conversation.");
+    }
   }
 
   /* ---------------------------------------------------------------- */
@@ -186,6 +215,7 @@ export default function AdminAI({ adminEmail }: AdminAIProps) {
   const send = useCallback(
     async (out: Outgoing) => {
       if (streaming) return;
+      const epoch = chatEpochRef.current;
       setError("");
       setLastRequest(out);
       setView("chats");
@@ -198,6 +228,7 @@ export default function AdminAI({ adminEmail }: AdminAIProps) {
       const acc = { text: "", artifacts: [] as Artifact[], error: "" };
 
       const handle = (e: StreamEvent) => {
+        if (epoch !== chatEpochRef.current) return;
         switch (e.t) {
           case "meta":
             setActiveId(e.conversationId);
@@ -218,6 +249,15 @@ export default function AdminAI({ adminEmail }: AdminAIProps) {
           case "error":
             acc.error = e.message;
             break;
+        }
+      };
+
+      const parseFrame = (line: string) => {
+        if (!line.trim() || epoch !== chatEpochRef.current || ctrl.signal.aborted) return;
+        try {
+          handle(JSON.parse(line));
+        } catch {
+          // Ignore malformed stream line
         }
       };
 
@@ -242,18 +282,18 @@ export default function AdminAI({ adminEmail }: AdminAIProps) {
         let buffer = "";
         for (;;) {
           const { done, value } = await reader.read();
-          if (done) break;
+          if (done) {
+            buffer += decoder.decode();
+            if (buffer.trim()) parseFrame(buffer);
+            break;
+          }
           buffer += decoder.decode(value, { stream: true });
           const lines = buffer.split("\n");
           buffer = lines.pop() ?? "";
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            try {
-              handle(JSON.parse(line));
-            } catch {}
-          }
+          for (const line of lines) parseFrame(line);
         }
       } catch (err: any) {
+        if (epoch !== chatEpochRef.current) return;
         if (err?.name === "AbortError") {
           acc.error = acc.artifacts.length
             ? ""
@@ -262,18 +302,20 @@ export default function AdminAI({ adminEmail }: AdminAIProps) {
           acc.error = err?.message || "Something went wrong. Please try again.";
         }
       } finally {
-        if (acc.text || acc.artifacts.length) {
-          setMessages((prev) => [
-            ...prev,
-            { id: `local-a-${Date.now()}`, role: "assistant", content: acc.text, artifacts: acc.artifacts },
-          ]);
+        if (abortRef.current === ctrl) abortRef.current = null;
+        if (epoch === chatEpochRef.current) {
+          if (acc.text || acc.artifacts.length) {
+            setMessages((prev) => [
+              ...prev,
+              { id: `local-a-${Date.now()}`, role: "assistant", content: acc.text, artifacts: acc.artifacts },
+            ]);
+          }
+          setError(acc.error);
+          setLive(null);
+          setStreaming(false);
         }
-        setError(acc.error);
-        setLive(null);
-        setStreaming(false);
-        abortRef.current = null;
-        loadConversations();
-        loadDrafts();
+        void loadConversations();
+        void loadDrafts();
       }
     },
     [streaming, loadConversations, loadDrafts]
@@ -307,8 +349,10 @@ export default function AdminAI({ adminEmail }: AdminAIProps) {
       });
       setNotice("Approved");
       setPreview((p) => (p && p.id === id ? { ...p, status: "approved" } : p));
-      loadDrafts();
-    } catch {}
+      void loadDrafts();
+    } catch (err) {
+      surfaceError(err, "Could not approve this draft.");
+    }
   }
 
   async function publishDraft(id: string) {
@@ -342,7 +386,10 @@ export default function AdminAI({ adminEmail }: AdminAIProps) {
     try {
       await apiClient.request(`/admin/ai/drafts/${encodeURIComponent(id)}`, { method: "DELETE" });
       setDrafts((prev) => prev.filter((d) => d.id !== id));
-    } catch {}
+      setPreview((p) => (p?.id === id ? null : p));
+    } catch (err) {
+      surfaceError(err, "Could not delete this draft.");
+    }
   }
 
   /* ---------------------------------------------------------------- */

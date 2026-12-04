@@ -25,12 +25,13 @@ import { studioMessage } from "@/lib/admin/studio-errors";
 import { serverFieldErrors } from "@/lib/api-errors";
 import { prepareArticle } from "@/lib/reader/headings";
 import { lintLesson } from "@/lib/reader/lint";
-import { parseMarkdown } from "@/lib/reader/markdown";
+import { parseMarkdown, inlineToText } from "@/lib/reader/markdown";
 import { estimateReadingMinutes } from "@/lib/reader/reading-time";
 import { parseYouTubeId } from "@/lib/youtube";
 import MarkdownEditor from "./MarkdownEditor";
 
 type Props = {
+  mode?: "admin" | "mentor";
   course: { id: string; slug: string; format: "video" | "written" | "both"; isPublished: boolean };
   lessons: StudioLesson[];
   /** The lesson being edited, or null for a new one. */
@@ -40,6 +41,7 @@ type Props = {
   onClose: () => void;
   /** Called after every successful save, so the list behind the editor can refresh. */
   onSaved: (lesson: StudioLesson) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 function Field({ label, hint, error, htmlFor, children }: { label: string; hint?: ReactNode; error?: string; htmlFor: string; children: ReactNode }) {
@@ -62,11 +64,27 @@ function Field({ label, hint, error, htmlFor, children }: { label: string; hint?
 
 const countWords = (text: string) => text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 
+function findHeadingOffset(source: string, headingText: string): number {
+  const lines = source.split("\n");
+  let offset = 0;
+  for (const line of lines) {
+    if (/^ {0,3}#{1,6}[ \t]+\S/.test(line)) {
+      const blocks = parseMarkdown(line);
+      const first = blocks[0];
+      if (first && first.type === "heading" && inlineToText(first.children).trim() === headingText.trim()) {
+        return offset;
+      }
+    }
+    offset += line.length + 1;
+  }
+  return -1;
+}
+
 /**
  * Writing or editing one lesson: a written lesson (the text is the lesson) or a video lesson (a video, with optional notes).
  * Everything is checked as you go, unsaved text survives a closed tab, and the preview is drawn by the code students see.
  */
-export default function LessonEditor({ course, lessons, lesson, newKind, onClose, onSaved }: Props) {
+export default function LessonEditor({ mode = "admin", course, lessons, lesson, newKind, onClose, onSaved, onDirtyChange }: Props) {
   const confirmDialog = useConfirm();
   const id = useId();
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -91,11 +109,23 @@ export default function LessonEditor({ course, lessons, lesson, newKind, onClose
   const [banner, setBanner] = useState<{ tone: "error" | "ok"; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [, setAgoTick] = useState(0);
   const [restorable, setRestorable] = useState<SavedDraft | null>(null);
 
   const dirty = formsDiffer(form, base);
   const key = draftKey(course.id, lessonId ?? "new", form.kind);
   const isArticle = form.kind === "article";
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!savedAt || dirty) return;
+    const timer = window.setInterval(() => setAgoTick((n) => n + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, [savedAt, dirty]);
 
   /* Unsaved text from an earlier visit */
   useEffect(() => {
@@ -147,9 +177,11 @@ export default function LessonEditor({ course, lessons, lesson, newKind, onClose
     setBanner(null);
     try {
       const body = JSON.stringify(lessonPayload(form, lessonId ? "update" : "create"));
+      const updateUrl = mode === "mentor" ? `/courses/mine/${course.id}/lessons/${lessonId}` : `/admin/lessons/${lessonId}`;
+      const createUrl = mode === "mentor" ? `/courses/mine/${course.id}/lessons` : `/admin/courses/${course.id}/lessons`;
       const data = lessonId
-        ? await apiClient.request<{ lesson: StudioLesson }>(`/admin/lessons/${lessonId}`, { method: "PATCH", body })
-        : await apiClient.request<{ lesson: StudioLesson }>(`/admin/courses/${course.id}/lessons`, { method: "POST", body });
+        ? await apiClient.request<{ lesson: StudioLesson }>(updateUrl, { method: "PATCH", body })
+        : await apiClient.request<{ lesson: StudioLesson }>(createUrl, { method: "POST", body });
       const saved = data.lesson;
       clearDraft(localStorage, key);
       const next: LessonForm = { ...form, slug: saved.slug ?? form.slug, slugTouched: false, youtubeId: saved.youtubeId ?? form.youtubeId };
@@ -206,11 +238,10 @@ export default function LessonEditor({ course, lessons, lesson, newKind, onClose
   function jumpTo(text: string) {
     const el = textRef.current;
     if (!el) return;
-    const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const found = new RegExp(`^#{1,6}[ \\t]+${escaped}`, "m").exec(el.value);
-    if (!found) return;
+    const pos = findHeadingOffset(el.value, text);
+    if (pos < 0) return;
     el.focus();
-    el.setSelectionRange(found.index, found.index);
+    el.setSelectionRange(pos, pos);
   }
 
   const sections = sectionNames(lessons);
@@ -301,7 +332,14 @@ export default function LessonEditor({ course, lessons, lesson, newKind, onClose
                   role="radio"
                   aria-checked={form.kind === option}
                   className="studio-kind-option"
-                  onClick={() => setForm({ ...emptyLessonForm(option, form.section), title: form.title, description: form.description, slug: form.slug, slugTouched: form.slugTouched })}
+                  onClick={() => {
+                    setForm((current) => ({
+                      ...current,
+                      kind: option,
+                      isPublished: option === "article" && !current.notesMarkdown.trim() ? false : option === "video" ? true : current.isPublished,
+                    }));
+                    setRestorable(null);
+                  }}
                 >
                   {option === "article" ? "Written lesson" : "Video lesson"}
                 </button>
@@ -334,7 +372,7 @@ export default function LessonEditor({ course, lessons, lesson, newKind, onClose
             </p>
           ) : (
             <p className="studio-hint">
-              Pictures: put the file in the site&rsquo;s <code>public/images</code> folder and write <code>![Describe it](/images/name.png)</code>. Pictures on other websites are not shown, to protect students&rsquo; privacy.
+              Pictures: click <strong>Image</strong> in the toolbar to upload a diagram (PNG, JPEG, WebP or GIF up to 2&nbsp;MB), or write <code>![Describe it](/images/name.png)</code>. Pictures on other websites are not shown, to protect students&rsquo; privacy.
             </p>
           )}
         </div>
@@ -362,7 +400,7 @@ export default function LessonEditor({ course, lessons, lesson, newKind, onClose
                 ))}
               </datalist>
             </Field>
-            <Field label="Summary" htmlFor={`${id}-summary`} hint={`${form.description.trim().length}/160 · One or two sentences, shown under the title and in search results.`}>
+            <Field label="Summary" htmlFor={`${id}-summary`} hint={`${form.description.trim().length} chars (recommended ~160) · One or two sentences, shown under the title and in search results.`}>
               <textarea id={`${id}-summary`} rows={3} value={form.description} onChange={(event) => update({ description: event.target.value })} />
             </Field>
             <Field label="Address" htmlFor={`${id}-slug`} error={errors.slug} hint={<>/courses/{course.slug}/<strong>{address}</strong></>}>

@@ -38,3 +38,14 @@ test("it reports unplaced lessons and broken links in the syllabus", () => {
   assert.equal(item.ok, false);
   assert.match(item.detail, /2 not placed yet \(4, 5\), 1 broken link/);
 });
+
+test("draft-only lessons are not enough for the course to count as ready to publish", () => {
+  const r = courseReadiness({
+    ...base,
+    lessons: [{ order: 1, title: "Draft lesson", notesMarkdown: "content", isPublished: false }],
+  });
+  assert.equal(r.ready, false);
+  const item = r.items.find((i) => i.id === "lessons")!;
+  assert.equal(item.ok, false);
+  assert.match(item.detail, /All lessons are still drafts/);
+});

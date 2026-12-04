@@ -20,7 +20,7 @@ export async function middleware(request: NextRequest) {
     // Inline styles stay allowed: React style props and framer-motion write
     // inline styles, and style injection is far lower risk than script injection.
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    `img-src 'self' data: blob: ${apiOrigin}`,
     "font-src 'self' data:",
     `connect-src 'self' ${apiOrigin}${isDev ? " ws: http://localhost:5001 http://127.0.0.1:5001" : ""}`,
     "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com",
@@ -38,7 +38,7 @@ export async function middleware(request: NextRequest) {
   if (isAdminPath) {
     const gate = await checkAdminWithToken(
       request.cookies.get("accessToken")?.value,
-      request.cookies.get("ub_session")?.value === "1"
+      request.cookies.get("ub_admin_gate")?.value
     );
     if (gate.state === "denied") {
       // Rewrite to an unmatched route so Next.js emits a real HTTP 404 status and
