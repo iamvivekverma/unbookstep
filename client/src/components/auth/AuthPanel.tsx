@@ -176,7 +176,7 @@ export default function AuthPanel({ variant, onAuthenticated, onNavigate, return
       setCodeLifetime(result.expiresInMinutes);
       setCode("");
       setStep("code");
-      if (resend) setNotice({ tone: "success", text: "A new code is on its way. Use the newest email." });
+      if (resend) setNotice({ tone: "success", text: "A new 6-digit code is on its way. Enter the newest OTP code (earlier codes won't work)." });
     } catch (error) {
       if (errorCode(error) === "OTP_COOLDOWN") {
         // We emailed a code moments ago, so go on to the code box instead of showing an error.
