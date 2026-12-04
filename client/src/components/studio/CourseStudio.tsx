@@ -119,6 +119,13 @@ function cleanTypedSlug(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9\s-]/g, "").replace(/\s+/g, "-");
 }
 
+function auditActionTone(action: string): "create" | "update" | "delete" {
+  const lower = action.toLowerCase();
+  if (/(create|approve|publish|restore)/.test(lower)) return "create";
+  if (/(delete|reject|archive|remove)/.test(lower)) return "delete";
+  return "update";
+}
+
 function studioEndpoints(mode: StudioMode) {
   if (mode === "admin") {
     return {
@@ -893,9 +900,11 @@ export default function CourseStudio({ mode, userEmail }: { mode: StudioMode; us
               {overview?.activity?.length ? (
                 overview.activity.map((event) => (
                   <div className="admin-audit-row" key={event.id}>
-                    <span className={`admin-audit-action ${event.action}`}>{event.action}</span>
+                    <span className={`admin-audit-action ${auditActionTone(event.action)}`} title={event.action}>
+                      {event.action}
+                    </span>
                     <strong>{event.summary}</strong>
-                    <time>{parseApiDate(event.createdAt).toLocaleString()}</time>
+                    <time dateTime={event.createdAt}>{parseApiDate(event.createdAt).toLocaleString()}</time>
                   </div>
                 ))
               ) : (

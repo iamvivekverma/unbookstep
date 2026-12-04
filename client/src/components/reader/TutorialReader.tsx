@@ -87,6 +87,7 @@ export default function TutorialReader({ course, lessons, lesson, previous, next
     showToast("We could not load your progress. Reload the page to try again.")
   );
 
+  const hasToc = toc.length >= 2;
   const { index, previous: prevInOrder, next: nextInOrder } = useMemo(() => neighbours(lessons, lesson.id), [lessons, lesson.id]);
   const activeHeading = useActiveHeading(toc.map((entry) => entry.id));
   const signedIn = status === "authenticated";
@@ -271,7 +272,7 @@ export default function TutorialReader({ course, lessons, lesson, previous, next
           )}
         </div>
 
-        <div className="reader-grid">
+        <div className="reader-grid" data-has-toc={hasToc ? "true" : "false"}>
           <aside className="reader-side-col" id="reader-sidebar">
             {sidebar()}
           </aside>
@@ -338,9 +339,11 @@ export default function TutorialReader({ course, lessons, lesson, previous, next
 
           </div>
 
-          <aside className="reader-toc-col">
-            <OnThisPage toc={toc} activeId={activeHeading} variant="aside" />
-          </aside>
+          {hasToc ? (
+            <aside className="reader-toc-col">
+              <OnThisPage toc={toc} activeId={activeHeading} variant="aside" />
+            </aside>
+          ) : null}
         </div>
       </div>
 
