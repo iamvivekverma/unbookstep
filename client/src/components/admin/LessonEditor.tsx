@@ -27,7 +27,9 @@ import { prepareArticle } from "@/lib/reader/headings";
 import { lintLesson } from "@/lib/reader/lint";
 import { parseMarkdown, inlineToText } from "@/lib/reader/markdown";
 import { estimateReadingMinutes } from "@/lib/reader/reading-time";
+import { openLessonHref } from "@/lib/reader/urls";
 import { parseYouTubeId } from "@/lib/youtube";
+import CoursePreviewModal from "../studio/CoursePreviewModal";
 import MarkdownEditor from "./MarkdownEditor";
 
 type Props = {
@@ -110,6 +112,7 @@ export default function LessonEditor({ mode = "admin", course, lessons, lesson, 
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [, setAgoTick] = useState(0);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [restorable, setRestorable] = useState<SavedDraft | null>(null);
 
   const dirty = formsDiffer(form, base);
@@ -259,6 +262,9 @@ export default function LessonEditor({ mode = "admin", course, lessons, lesson, 
           {dirty ? "Unsaved changes" : savedAt ? `Saved ${ago(savedAt)}` : ""}
         </span>
         <div className="studio-actions">
+          <button type="button" className="button button-ghost button-sm" onClick={() => setPreviewOpen(true)}>
+            Preview
+          </button>
           <button type="button" className="button button-ghost button-sm" onClick={() => save(true)} disabled={saving}>
             Save &amp; close
           </button>
@@ -336,7 +342,7 @@ export default function LessonEditor({ mode = "admin", course, lessons, lesson, 
                     setForm((current) => ({
                       ...current,
                       kind: option,
-                      isPublished: option === "article" && !current.notesMarkdown.trim() ? false : option === "video" ? true : current.isPublished,
+                      isPublished: option === "article" && !current.notesMarkdown.trim() ? false : current.isPublished,
                     }));
                     setRestorable(null);
                   }}
@@ -349,7 +355,7 @@ export default function LessonEditor({ mode = "admin", course, lessons, lesson, 
 
           {!isArticle ? (
             <div className="studio-video">
-              <Field label="YouTube link or video ID" htmlFor={`${id}-video`} error={errors.youtubeId} hint={videoId ? `Video ID: ${videoId}` : "Paste the link from YouTube. The ID is picked out for you."}>
+              <Field label="YouTube link or video ID" htmlFor={`${id}-video`} error={errors.youtubeId} hint={videoId ? `Video ID: ${videoId}` : "Paste any YouTube link or 11-character ID (optional while saved as a draft)."}>
                 <input id={`${id}-video`} value={form.youtubeId} onChange={(event) => update({ youtubeId: event.target.value })} placeholder="https://youtu.be/…" inputMode="url" aria-invalid={errors.youtubeId ? true : undefined} aria-describedby={`${id}-video-${errors.youtubeId ? "error" : "hint"}`} />
               </Field>
             </div>
@@ -372,7 +378,7 @@ export default function LessonEditor({ mode = "admin", course, lessons, lesson, 
             </p>
           ) : (
             <p className="studio-hint">
-              Pictures: click <strong>Image</strong> in the toolbar to upload a diagram (PNG, JPEG, WebP or GIF up to 2&nbsp;MB), or write <code>![Describe it](/images/name.png)</code>. Pictures on other websites are not shown, to protect students&rsquo; privacy.
+              Pictures: click <strong>Image</strong> in the toolbar to upload a diagram (PNG, JPEG, WebP or GIF up to 2&nbsp;MB), or reuse a previous upload from <strong>My uploads</strong>. Pictures on third-party sites are blocked for student privacy.
             </p>
           )}
         </div>
@@ -387,7 +393,7 @@ export default function LessonEditor({ mode = "admin", course, lessons, lesson, 
                 </button>
               ))}
             </div>
-            <p className="studio-hint">{form.isPublished ? (course.isPublished ? "Students can read this now." : "It will show once the course is published.") : "Only you can see a draft. Write at your own pace."}</p>
+            <p className="studio-hint">{form.isPublished ? (course.isPublished ? "Students can view this lesson now." : "Ready for learners once the course is approved and published.") : "Hidden from students in the public catalog. Studio reviewers/admins can still inspect drafts."}</p>
           </section>
 
           <section>
@@ -403,7 +409,19 @@ export default function LessonEditor({ mode = "admin", course, lessons, lesson, 
             <Field label="Summary" htmlFor={`${id}-summary`} hint={`${form.description.trim().length} chars (recommended ~160) · One or two sentences, shown under the title and in search results.`}>
               <textarea id={`${id}-summary`} rows={3} value={form.description} onChange={(event) => update({ description: event.target.value })} />
             </Field>
-            <Field label="Address" htmlFor={`${id}-slug`} error={errors.slug} hint={<>/courses/{course.slug}/<strong>{address}</strong></>}>
+            <Field
+              label="Address"
+              htmlFor={`${id}-slug`}
+              error={errors.slug}
+              hint={
+                <>
+                  <strong>{openLessonHref(course, { slug: address, order })}</strong>
+                  {lesson?.isPublished && course.isPublished && form.slugTouched && form.slug !== (lesson.slug ?? "") ? (
+                    <span className="block text-danger mt-1">Changing a published lesson address changes its URL.</span>
+                  ) : null}
+                </>
+              }
+            >
               <input
                 id={`${id}-slug`}
                 value={form.slug}
@@ -459,6 +477,34 @@ export default function LessonEditor({ mode = "admin", course, lessons, lesson, 
           ) : null}
         </aside>
       </div>
+      <CoursePreviewModal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title={`Course: ${course.slug}`}
+        tagline=""
+        description=""
+        format={course.format}
+        language=""
+        syllabusMarkdown=""
+        initialLessonId={lessonId ?? "preview-current"}
+        lessons={[
+          {
+            id: lessonId ?? "preview-current",
+            courseId: course.id,
+            kind: form.kind,
+            youtubeId: videoId ?? null,
+            slug: address,
+            section: form.section.trim() || null,
+            title: form.title.trim() || "Untitled lesson",
+            description: form.description.trim() || null,
+            order,
+            durationSecs: null,
+            notesMarkdown: form.notesMarkdown,
+            readingMinutes: minutes ?? null,
+            isPublished: form.isPublished,
+          },
+        ]}
+      />
     </div>
   );
 }

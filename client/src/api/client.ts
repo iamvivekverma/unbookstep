@@ -87,7 +87,8 @@ class ApiClient {
     if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
     if (!/^(GET|HEAD|OPTIONS)$/.test(method)) headers.set("X-CSRF-Token", await this.getCsrfToken());
 
-    const timeoutSignal = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(15000) : null;
+    const isBinary = options.body instanceof ArrayBuffer || options.body instanceof Uint8Array || options.body instanceof Blob;
+    const timeoutSignal = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(isBinary ? 60000 : 15000) : null;
     const signal = combineSignals(options.signal, timeoutSignal);
 
     const response = await fetch(`${API_BASE_URL}${endpoint.startsWith("/") ? endpoint : `/${endpoint}`}`, {

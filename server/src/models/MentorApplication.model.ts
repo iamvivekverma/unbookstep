@@ -24,6 +24,8 @@ export interface IMentorApplication {
   reviewedBy?: Types.ObjectId | null;
   reviewedAt?: Date | null;
   approvalEmailSent?: boolean | null;
+  revokedAt?: Date | null;
+  suspensionReason?: string | null;
   notes?: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -58,11 +60,14 @@ const MentorApplicationSchema = new Schema<IMentorApplication>(
     reviewedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
     reviewedAt: { type: Date, default: null },
     approvalEmailSent: { type: Boolean, default: null },
+    revokedAt: { type: Date, default: null },
+    suspensionReason: { type: String, default: null, maxlength: 500 },
     notes: { type: String, default: null },
   },
   { timestamps: true, versionKey: false }
 );
 
+MentorApplicationSchema.index({ status: 1, createdAt: 1 });
 MentorApplicationSchema.index({ status: 1, createdAt: -1 });
 
 export const MentorApplicationModel = model<IMentorApplication>(

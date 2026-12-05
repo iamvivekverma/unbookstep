@@ -41,10 +41,14 @@ test("an image on another website is not loaded", () => {
   assert.equal(classifyImage("https://evil.example/api/v1/media/images/507f1f77bcf86cd799439011").kind, "external");
 });
 
-test("uploaded studio media images on our API base are shown", () => {
+test("uploaded studio media images on our API base or rewritten relative path are shown", () => {
   assert.deepEqual(
     classifyImage("http://localhost:5001/api/v1/media/images/507f1f77bcf86cd799439011"),
     { kind: "local", src: "http://localhost:5001/api/v1/media/images/507f1f77bcf86cd799439011" }
+  );
+  assert.deepEqual(
+    classifyImage("/media/images/507f1f77bcf86cd799439011"),
+    { kind: "local", src: "/media/images/507f1f77bcf86cd799439011" }
   );
 });
 

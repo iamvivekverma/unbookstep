@@ -465,26 +465,34 @@ test("the old link-based verification endpoints are gone", async (t) => {
   assert.equal((await browser.post("/auth/resend-verification", { email: "a@example.test" })).status, 404);
 });
 
-dbTest("deleting an account removes a mentor's courses and every trace of the person (needs a replica set, like Atlas)", async () => {
+dbTest("deleting a mentor account blocks active courses and preserves archived courses without hard-deleting student history (needs a replica set, like Atlas)", async () => {
   if (!isReplicaSet) return void console.log("    (skipped: start MongoDB as a replica set to run the account-deletion check)");
   const email = uniqueEmail("delete-me");
   const user = await Users.create({ name: "Del", email, role: "mentor", passwordHash: await passwordHash(password), status: "active", emailVerifiedAt: new Date() });
   const { Types } = mongoose;
   const [mentorId, courseId, lessonId] = [new Types.ObjectId(), new Types.ObjectId(), new Types.ObjectId()];
   const raw = (name: string) => mongoose.model(name).collection;
-  await raw("Mentor").insertOne({ _id: mentorId, userId: user._id });
-  await raw("Course").insertOne({ _id: courseId, mentorId });
+  await raw("Mentor").insertOne({ _id: mentorId, userId: user._id, name: "Del", slug: `del-${Date.now()}`, title: "Mentor", bio: "Bio" });
+  await raw("Course").insertOne({ _id: courseId, mentorId, slug: `del-c-${Date.now()}`, title: "Course", tagline: "Tag", description: "Desc", archivedAt: null });
   await raw("Lesson").insertOne({ _id: lessonId, courseId });
   await Otps.create({ email, purpose: "signup", codeHash: "0".repeat(64), codeExpiresAt: new Date(Date.now() + 60_000), attempts: 0, sendCount: 1, lastSentAt: new Date(), windowStartedAt: new Date(), expiresAt: new Date(Date.now() + 3_600_000) });
 
   const { browser, res } = await signIn(email, password);
   assert.equal(res.status, 200);
+  const blocked = await browser.delete("/auth/account", { confirmation: "DELETE", currentPassword: password });
+  assert.equal(blocked.status, 409, JSON.stringify(blocked.body));
+  assert.equal(blocked.body?.error?.code, "MENTOR_HAS_ACTIVE_COURSES");
+  assert.equal(await Users.countDocuments({ _id: user._id }), 1);
+
+  await raw("Course").updateOne({ _id: courseId }, { $set: { archivedAt: new Date(), isPublished: false } });
   const deleted = await browser.delete("/auth/account", { confirmation: "DELETE", currentPassword: password });
   assert.equal(deleted.status, 200, JSON.stringify(deleted.body));
 
   assert.equal(await Users.countDocuments({ _id: user._id }), 0);
   assert.equal(await raw("Mentor").countDocuments({ _id: mentorId }), 0);
-  assert.equal(await raw("Course").countDocuments({ _id: courseId }), 0);
-  assert.equal(await raw("Lesson").countDocuments({ _id: lessonId }), 0);
+  const retained = await raw("Course").findOne({ _id: courseId });
+  assert.ok(retained, "archived course remains recoverable without orphaned live deletion");
+  assert.equal(retained.mentorId, null);
+  assert.equal(await raw("Lesson").countDocuments({ _id: lessonId }), 1);
   assert.equal(await Otps.countDocuments({ email }), 0);
 });

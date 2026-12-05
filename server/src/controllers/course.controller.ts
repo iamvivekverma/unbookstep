@@ -28,6 +28,16 @@ export class CourseController {
     sendOk(res, { course: await CourseService.updateByIdForStudio(String(req.params.courseId), req.body, req.user) });
   }
 
+  static async submitReviewStudio(req: Request, res: Response): Promise<void> {
+    if (!req.user) throw new ApiError(401, "UNAUTHENTICATED", "Authentication is required.");
+    sendOk(res, { course: await CourseService.submitForReview(String(req.params.courseId), req.user) });
+  }
+
+  static async restoreStudio(req: Request, res: Response): Promise<void> {
+    if (!req.user) throw new ApiError(401, "UNAUTHENTICATED", "Authentication is required.");
+    sendOk(res, { course: await CourseService.restore({ courseId: String(req.params.courseId) }, req.user) });
+  }
+
   static async archiveStudio(req: Request, res: Response): Promise<void> {
     if (!req.user) throw new ApiError(401, "UNAUTHENTICATED", "Authentication is required.");
     await CourseService.archive({ courseId: String(req.params.courseId) }, req.user);

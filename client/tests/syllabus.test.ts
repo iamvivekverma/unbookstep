@@ -212,3 +212,21 @@ test("building from lessons links everything correctly and passes its own check"
   assert.equal(analyzeSyllabus(syl, ls).ok, true);
   assert.equal(buildFromLessons([], {}).includes("## Module 1"), true, "an empty course still gives a usable start");
 });
+
+test("Hindi / Devanagari syllabus topics get distinct content-stable keys instead of positional item-N collisions", () => {
+  const md = "## डॉकर परिचय\n- डॉकर क्या है [v1]\n- कंटेनर नेटवर्क [v2]\n";
+  const a = topics(md);
+  assert.notEqual(a[0].key, a[1].key);
+  assert.equal(a[0].key.startsWith("m-t-"), true);
+  const reordered = "## डॉकर परिचय\n- कंटेनर नेटवर्क [v1]\n- डॉकर क्या है [v2]\n";
+  const b = topics(reordered);
+  assert.equal(b[0].key, a[1].key, "moving कंटेनर नेटवर्क preserves its progress key");
+  assert.equal(b[1].key, a[0].key, "moving डॉकर क्या है preserves its progress key");
+});
+
+test("analyzeSyllabus warns when a topic links to a draft lesson", () => {
+  const syl = parseSyllabus("## A\n- Topic [v1]");
+  const report = analyzeSyllabus(syl, [{ order: 1, title: "Intro", isPublished: false }]);
+  assert.equal(report.ok, false);
+  assert.match(report.issues[0].message, /still a draft/);
+});

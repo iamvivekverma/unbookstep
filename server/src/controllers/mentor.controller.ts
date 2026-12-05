@@ -47,7 +47,43 @@ export class MentorController {
 
   static async rejectApplication(req: Request, res: Response): Promise<void> {
     if (!req.user) throw new ApiError(401, "UNAUTHENTICATED", "Authentication is required.");
-    await MentorService.reject(String(req.params.id), req.user.id, req.body.reason);
+    const result = await MentorService.reject(String(req.params.id), req.user.id, req.body.reason);
+    sendOk(res, result);
+  }
+
+  static async resendWelcome(req: Request, res: Response): Promise<void> {
+    if (!req.user) throw new ApiError(401, "UNAUTHENTICATED", "Authentication is required.");
+    sendOk(res, await MentorService.resendWelcomeEmail(String(req.params.id), req.user.id));
+  }
+
+  static async myApplicationStatus(req: Request, res: Response): Promise<void> {
+    if (!req.user) throw new ApiError(401, "UNAUTHENTICATED", "Authentication is required.");
+    sendOk(res, { application: await MentorService.getMyApplicationStatus(req.user.email) });
+  }
+
+  static async getMyProfile(req: Request, res: Response): Promise<void> {
+    if (!req.user) throw new ApiError(401, "UNAUTHENTICATED", "Authentication is required.");
+    sendOk(res, { profile: await MentorService.getMyProfile(req.user.id) });
+  }
+
+  static async updateMyProfile(req: Request, res: Response): Promise<void> {
+    if (!req.user) throw new ApiError(401, "UNAUTHENTICATED", "Authentication is required.");
+    sendOk(res, { profile: await MentorService.updateMyProfile(req.user.id, req.body, req.user.email) });
+  }
+
+  static async listAdminMentors(req: Request, res: Response): Promise<void> {
+    sendOk(res, await MentorService.listAdminMentors(Number(req.query.page ?? 1), Number(req.query.limit ?? 50)));
+  }
+
+  static async suspendMentor(req: Request, res: Response): Promise<void> {
+    if (!req.user) throw new ApiError(401, "UNAUTHENTICATED", "Authentication is required.");
+    await MentorService.suspendMentor(String(req.params.id), req.user.id, req.body.reason);
+    sendNoContent(res);
+  }
+
+  static async reactivateMentor(req: Request, res: Response): Promise<void> {
+    if (!req.user) throw new ApiError(401, "UNAUTHENTICATED", "Authentication is required.");
+    await MentorService.reactivateMentor(String(req.params.id), req.user.id);
     sendNoContent(res);
   }
 }

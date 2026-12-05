@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ago, clearDraft, draftKey, emptyLessonForm, formFromLesson, formsDiffer, groupBySection, lessonPayload, moveItem, readDraft, sectionNames, validateLessonForm, writeDraft, type LessonForm, type StudioLesson } from "../src/lib/admin/lesson-form";
+import { ago, clearCourseDraft, clearDraft, courseDraftKey, draftKey, emptyLessonForm, formFromLesson, formsDiffer, groupBySection, lessonPayload, moveItem, readCourseDraft, readDraft, sectionNames, validateLessonForm, writeCourseDraft, writeDraft, type LessonForm, type StudioLesson } from "../src/lib/admin/lesson-form";
 import { autoSlug, slugifyTitle } from "../src/lib/admin/slug";
 
 const ID = "dQw4w9WgXcQ";
@@ -80,9 +80,27 @@ test("every problem names the field and says what to do", () => {
   assert.match(validateLessonForm(article({ isPublished: true, notesMarkdown: "" })).notesMarkdown!, /Save it as a draft/);
 });
 
-test("a draft may be empty, and a video needs no text", () => {
+test("a draft may be empty (even video drafts without youtubeId yet), and a published video needs a YouTube link", () => {
   assert.deepEqual(validateLessonForm(article({ isPublished: false, notesMarkdown: "" })), {});
+  assert.deepEqual(validateLessonForm(video({ isPublished: false, youtubeId: "" })), {});
+  assert.match(validateLessonForm(video({ isPublished: true, youtubeId: "" })).youtubeId!, /Add the YouTube link/);
   assert.deepEqual(validateLessonForm(video({ notesMarkdown: "" })), {});
+});
+
+test("course drafts persist and clear cleanly", () => {
+  const storage = {
+    map: new Map<string, string>(),
+    getItem(k: string) { return this.map.get(k) ?? null; },
+    setItem(k: string, v: string) { this.map.set(k, v); },
+    removeItem(k: string) { this.map.delete(k); },
+  };
+  const key = courseDraftKey("course-1");
+  writeCourseDraft(storage, key, { title: "Draft Title", slug: "draft-title" }, 12345);
+  const loaded = readCourseDraft<{ title: string; slug: string }>(storage, key);
+  assert.equal(loaded?.form.title, "Draft Title");
+  assert.equal(loaded?.savedAt, 12345);
+  clearCourseDraft(storage, key);
+  assert.equal(readCourseDraft(storage, key), null);
 });
 
 test("bad addresses are refused", () => {

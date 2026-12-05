@@ -36,9 +36,35 @@ export default function MentorApplyPage() {
   const [codeError, setCodeError] = useState("");
   const [codeLifetime, setCodeLifetime] = useState(10);
   const [trap, setTrap] = useState("");
+  const [existingApp, setExistingApp] = useState<{
+    status: "pending" | "approved" | "rejected";
+    notes: string | null;
+    revokedAt: string | null;
+    suspensionReason: string | null;
+    createdAt: string;
+  } | null>(null);
   const countdown = useCountdown();
   const codeInput = useRef<HTMLInputElement>(null);
   const top = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!session?.user) return;
+    setForm((prev) => ({
+      ...prev,
+      name: prev.name || session.user.name || "",
+      email: prev.email || session.user.email || "",
+    }));
+    let active = true;
+    apiClient
+      .request<{ application: typeof existingApp }>("/mentors/apply/my-status")
+      .then((res) => {
+        if (active) setExistingApp(res.application ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [session?.user]);
 
   useEffect(() => {
     if (step === "form") return;
@@ -69,8 +95,8 @@ export default function MentorApplyPage() {
   });
 
   async function requestCode(isResend = false) {
-    if (!form.name.trim() || !form.email.trim() || !form.roleTitle.trim() || !form.topics.trim() || !form.bio.trim()) {
-      setError("Please fill in all required fields.");
+    if (!form.name.trim() || !form.email.trim() || !form.roleTitle.trim() || form.topics.trim().length < 2 || form.bio.trim().length < 10) {
+      setError("Complete all required fields (Topics needs at least 2 characters and your Public Mentor Bio needs at least 10 characters).");
       return;
     }
     setError("");
@@ -163,6 +189,27 @@ export default function MentorApplyPage() {
           <Link href="/mentor/studio" className="button button-primary button-sm">
             Open Mentor Studio
           </Link>
+        </div>
+      ) : existingApp ? (
+        <div className="mb-6 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-5 py-4 text-sm">
+          <strong className="text-ink block">
+            {existingApp.revokedAt
+              ? "Previous mentor access was suspended"
+              : existingApp.status === "pending"
+                ? "Your application is under review"
+                : existingApp.status === "rejected"
+                  ? "Previous application was not approved"
+                  : "Application approved"}
+          </strong>
+          <p className="mt-1 text-muted">
+            {existingApp.revokedAt
+              ? existingApp.suspensionReason || "Reach out to an administrator before re-applying."
+              : existingApp.status === "pending"
+                ? `Submitted on ${new Date(existingApp.createdAt).toLocaleDateString()}. We email an update once reviewed.`
+                : existingApp.status === "rejected"
+                  ? existingApp.notes || "You can update your details below and submit a fresh application."
+                  : "Sign in with your approved email to access Mentor Studio."}
+          </p>
         </div>
       ) : null}
       {step === "done" ? (
@@ -430,18 +477,21 @@ export default function MentorApplyPage() {
             </div>
           </div>
 
-          {/* Mentorship Vision */}
+          {/* Public Bio & Mentorship Vision */}
           <div>
             <label htmlFor={`${uid}-bio`} className="block text-[13px] font-medium text-ink mb-1.5">
-              Course / Project Track Vision <span aria-hidden="true" className="text-danger">*</span><span className="sr-only"> (required)</span>
+              Public Mentor Bio &amp; Course Vision <span aria-hidden="true" className="text-danger">*</span><span className="sr-only"> (required)</span>
             </label>
+            <p className="text-xs text-muted mb-2">
+              This intro becomes your public bio on Mentor &amp; Course pages once approved (you can edit it later in Mentor Studio).
+            </p>
             <textarea
               id={`${uid}-bio`}
               required
               rows={4}
               value={form.bio}
               onChange={(e) => setForm({ ...form, bio: e.target.value })}
-              placeholder="Tell us about the practical project, architecture track, or engineering skills you plan to mentor on Un BookStep..."
+              placeholder="Share your background and the practical courses or tracks you plan to teach on Un BookStep..."
               className="field"
             />
           </div>

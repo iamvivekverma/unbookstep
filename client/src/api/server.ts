@@ -56,6 +56,7 @@ export type CourseSummary = {
   mentor: { slug: string; name: string } | null;
   /** Total reading time of the written lessons, in minutes. 0 or missing for a pure video course. */
   readingMinutes?: number;
+  updatedAt?: string | null;
 };
 
 export type LessonKind = "video" | "article";
@@ -215,24 +216,47 @@ const mapVideo = (lesson: RawLesson): CourseVideo => {
   };
 };
 
-export async function listCourses(): Promise<CourseSummary[]> {
-  const result = await get<{ items: RawCourse[] }>("/courses?limit=50");
-  if (result.status === "ok" && result.data.items && result.data.items.length > 0) {
-    return result.data.items.map((course) => ({
-      id: course._id,
-      slug: course.slug,
-      title: course.title,
-      tagline: course.tagline,
-      videoCount: course.lessonCount ?? 0,
-      startDate: course.startDate ?? null,
-      playlistUrl: course.playlistUrl ?? null,
-      language: course.language ?? null,
-      format: course.format ?? null,
-      mentor: course.mentorId ? { slug: course.mentorId.slug, name: course.mentorId.name } : null,
-      readingMinutes: course.readingMinutes ?? 0,
-    }));
+function mapCourseSummary(course: RawCourse): CourseSummary {
+  return {
+    id: course._id,
+    slug: course.slug,
+    title: course.title,
+    tagline: course.tagline,
+    videoCount: course.lessonCount ?? 0,
+    startDate: course.startDate ?? null,
+    playlistUrl: course.playlistUrl ?? null,
+    language: course.language ?? null,
+    format: course.format ?? null,
+    mentor: course.mentorId ? { slug: course.mentorId.slug, name: course.mentorId.name } : null,
+    readingMinutes: course.readingMinutes ?? 0,
+    updatedAt: course.updatedAt ?? course.createdAt ?? null,
+  };
+}
+
+export async function fetchCoursesResult(): Promise<FetchResult<CourseSummary[]>> {
+  const first = await get<{ items: RawCourse[]; meta?: { totalPages?: number } }>("/courses?limit=100&page=1");
+  if (first.status === "ok" && first.data.items) {
+    const all = [...first.data.items];
+    const totalPages = Math.min(10, Math.max(1, first.data.meta?.totalPages ?? 1));
+    if (totalPages > 1) {
+      const rest = await Promise.all(
+        Array.from({ length: totalPages - 1 }, (_, i) => get<{ items: RawCourse[] }>(`/courses?limit=100&page=${i + 2}`))
+      );
+      for (const pageRes of rest) {
+        if (pageRes.status === "ok" && pageRes.data.items) all.push(...pageRes.data.items);
+      }
+    }
+    if (all.length > 0 || !DEMO_ENABLED) {
+      return { status: "ok", data: all.map(mapCourseSummary) };
+    }
   }
-  return DEMO_ENABLED ? DEMO_COURSES : [];
+  if (DEMO_ENABLED) return { status: "ok", data: DEMO_COURSES };
+  return first.status === "error" ? first : { status: "ok", data: [] };
+}
+
+export async function listCourses(): Promise<CourseSummary[]> {
+  const result = await fetchCoursesResult();
+  return result.status === "ok" ? result.data : [];
 }
 
 export async function fetchCourseBySlug(slug: string): Promise<FetchResult<CourseDetail>> {
@@ -398,7 +422,7 @@ export async function getCourseBySlug(slug: string): Promise<CourseDetail | null
 }
 
 export async function listMentors(): Promise<MentorSummary[]> {
-  const result = await get<{ items: RawMentor[] }>("/mentors?limit=20");
+  const result = await get<{ items: RawMentor[] }>("/mentors?limit=50");
   if (result.status === "ok" && result.data?.items?.length) {
     return result.data.items.map((mentor) => ({
       id: mentor._id,

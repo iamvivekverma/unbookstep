@@ -183,12 +183,18 @@ const MAX_RANGE = 30;
 export function remapSyllabusLessonTags(markdown: string, renumber: ReadonlyMap<number, number>): string {
   return markdown.replace(/((?:\s*\[v\d{1,3}(?:\s*-\s*v?\d{1,3})?\])+)/g, (group) => {
     const numbers = new Set<number>();
+    const addMapped = (n: number) => {
+      const mapped = renumber.get(n);
+      const next = mapped === undefined ? n : mapped;
+      if (next > 0) numbers.add(next);
+    };
     for (const m of group.matchAll(LESSON_TAG)) {
       const a = Number(m[1]);
       const b = m[2] ? Number(m[2]) : a;
-      if (b < a || b - a > MAX_RANGE) numbers.add(renumber.get(a) ?? a);
-      else for (let n = a; n <= b; n += 1) numbers.add(renumber.get(n) ?? n);
+      if (b < a || b - a > MAX_RANGE) addMapped(a);
+      else for (let n = a; n <= b; n += 1) addMapped(n);
     }
+    if (numbers.size === 0) return "";
     const sorted = [...numbers].sort((x, y) => x - y);
     const tags: string[] = [];
     for (let i = 0; i < sorted.length; ) {

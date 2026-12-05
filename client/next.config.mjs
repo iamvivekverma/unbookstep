@@ -20,11 +20,25 @@ if (process.env.NODE_ENV === "production") {
   });
 }
 
+const apiBase = (
+  process.env.API_INTERNAL_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:5001/api/v1"
+).replace(/\/$/, "");
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   outputFileTracingRoot: projectRoot,
   poweredByHeader: false,
   reactStrictMode: true,
+  async rewrites() {
+    return [
+      {
+        source: "/media/images/:id",
+        destination: `${apiBase}/media/images/:id`,
+      },
+    ];
+  },
   async headers() {
     return [
       {

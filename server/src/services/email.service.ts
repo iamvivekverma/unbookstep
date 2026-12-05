@@ -106,18 +106,111 @@ export class EmailService {
     });
   }
 
-  private static async send(params: { to: string; subject: string; html: string; text?: string; kind: string; devLog?: Record<string, unknown> }): Promise<"smtp" | "logged"> {
+  private static async send(params: { to: string | string[]; subject: string; html: string; text?: string; kind: string; devLog?: Record<string, unknown> }): Promise<"smtp" | "logged"> {
     const transporter = this.getTransporter();
+    const to = Array.isArray(params.to) ? params.to.filter(Boolean) : params.to;
+    if (Array.isArray(to) && to.length === 0) return "logged";
     if (!transporter) {
       // Development only (production refuses to start without SMTP, see config/env.ts).
       // Print the links so you can finish sign-up and password reset on your own machine.
       const links = [...params.html.matchAll(/href="([^"]+)"/g)].map((match) => match[1].replace(/&amp;/g, "&"));
-      logger.warn({ kind: params.kind, to: params.to, links, ...(params.devLog ?? {}) }, "SMTP is not configured; email NOT sent. Use the link or code from this log to continue.");
+      logger.warn({ kind: params.kind, to, links, ...(params.devLog ?? {}) }, "SMTP is not configured; email NOT sent. Use the link or code from this log to continue.");
       return "logged";
     }
     const text = params.text ?? htmlToPlainText(params.html);
-    await transporter.sendMail({ from: env.EMAIL_FROM, replyTo: env.EMAIL_FROM, to: params.to, subject: params.subject, text, html: params.html });
+    await transporter.sendMail({ from: env.EMAIL_FROM, replyTo: env.EMAIL_FROM, to, subject: params.subject, text, html: params.html });
     return "smtp";
+  }
+
+  static async sendNewMentorApplicationEmail(params: { to: string[]; applicantName: string; applicantEmail: string; topics: string }): Promise<boolean> {
+    if (!params.to.length) return false;
+    const queueUrl = `${env.CLIENT_ORIGIN}/admin`;
+    try {
+      await this.send({
+        to: params.to,
+        subject: `New mentor application: ${params.applicantName}`,
+        html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px 16px;color:#111827">`
+          + `<p>A new technical mentor application is waiting for review:</p>`
+          + `<ul><li><strong>Name:</strong> ${escapeHtml(params.applicantName)}</li><li><strong>Email:</strong> ${escapeHtml(params.applicantEmail)}</li><li><strong>Topics:</strong> ${escapeHtml(params.topics)}</li></ul>`
+          + `<p><a href="${escapeHtml(queueUrl)}">Open Admin Studio &rarr; Applications</a></p></div>`,
+        kind: "mentor-application-admin-alert",
+      });
+      return true;
+    } catch (error) {
+      logger.error({ err: error, kind: "mentor-application-admin-alert" }, "failed to alert admins of new mentor application");
+      return false;
+    }
+  }
+
+  static async sendMentorRejectionEmail(params: { to: string; name: string; reason: string }): Promise<boolean> {
+    const applyUrl = `${env.CLIENT_ORIGIN}/mentor/apply`;
+    try {
+      await this.send({
+        to: params.to,
+        subject: "Update on your Un BookStep mentor application",
+        html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px 16px;color:#111827">`
+          + `<p>Hi ${escapeHtml(params.name)},</p>`
+          + `<p>Thank you for applying to teach on Un BookStep. After reviewing your application, we are not approving it right now:</p>`
+          + `<blockquote style="border-left:3px solid #d1d5db;margin:16px 0;padding:8px 14px;color:#374151">${escapeHtml(params.reason)}</blockquote>`
+          + `<p>You are welcome to address this feedback and <a href="${escapeHtml(applyUrl)}">submit an updated application</a> anytime.</p></div>`,
+        kind: "mentor-rejection",
+      });
+      return true;
+    } catch (error) {
+      logger.error({ err: error, kind: "mentor-rejection" }, "mentor rejection email failed");
+      return false;
+    }
+  }
+
+  static async sendCourseSubmittedEmail(params: { to: string[]; courseTitle: string; courseSlug: string; mentorName: string }): Promise<boolean> {
+    if (!params.to.length) return false;
+    const adminUrl = `${env.CLIENT_ORIGIN}/admin`;
+    try {
+      await this.send({
+        to: params.to,
+        subject: `Course submitted for review: ${params.courseTitle}`,
+        html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px 16px;color:#111827">`
+          + `<p><strong>${escapeHtml(params.mentorName)}</strong> submitted <strong>${escapeHtml(params.courseTitle)}</strong> (<code>${escapeHtml(params.courseSlug)}</code>) for publishing review.</p>`
+          + `<p><a href="${escapeHtml(adminUrl)}">Review in Admin Studio</a></p></div>`,
+        kind: "course-submitted-review",
+      });
+      return true;
+    } catch (error) {
+      logger.error({ err: error, kind: "course-submitted-review" }, "course review submission alert failed");
+      return false;
+    }
+  }
+
+  static async sendCourseReviewedEmail(params: { to: string; mentorName: string; courseTitle: string; action: "approve" | "request_changes" | "lock" | "unlock"; note?: string | null }): Promise<boolean> {
+    const studioUrl = `${env.CLIENT_ORIGIN}/mentor/studio`;
+    const headlines: Record<typeof params.action, string> = {
+      approve: `Approved: "${params.courseTitle}" is cleared to publish`,
+      request_changes: `Changes requested on "${params.courseTitle}"`,
+      lock: `Course unpublished by moderator: "${params.courseTitle}"`,
+      unlock: `Course unlocked for publishing: "${params.courseTitle}"`,
+    };
+    const bodyText: Record<typeof params.action, string> = {
+      approve: "Your course passed review and can now be published in Mentor Studio.",
+      request_changes: "An administrator reviewed your course and requested updates before it can go live.",
+      lock: "An administrator unpublished and locked this course from the live catalog. Update the course per the note below and resubmit for review.",
+      unlock: "The moderator lock has been lifted from your course.",
+    };
+    try {
+      await this.send({
+        to: params.to,
+        subject: headlines[params.action],
+        html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px 16px;color:#111827">`
+          + `<p>Hi ${escapeHtml(params.mentorName)},</p>`
+          + `<p>${bodyText[params.action]}</p>`
+          + (params.note ? `<blockquote style="border-left:3px solid #d1d5db;margin:16px 0;padding:8px 14px;color:#374151">${escapeHtml(params.note)}</blockquote>` : "")
+          + `<p><a href="${escapeHtml(studioUrl)}">Open Mentor Studio</a></p></div>`,
+        kind: "course-reviewed",
+      });
+      return true;
+    } catch (error) {
+      logger.error({ err: error, kind: "course-reviewed" }, "course review outcome email failed");
+      return false;
+    }
   }
 
   static async sendAccountDeletionEmail(params: { to: string; name: string }): Promise<void> {

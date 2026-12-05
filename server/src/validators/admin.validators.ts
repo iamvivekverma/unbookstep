@@ -25,7 +25,14 @@ export const adminCourseUpdateSchema = z.object({
   playlistUrl: optionalNullable(courseFields.playlistUrl).optional(),
   startDate: optionalNullable(courseFields.startDate).optional(),
   syllabusMarkdown: optionalNullable(courseFields.syllabusMarkdown).optional(),
+  expectedUpdatedAt: z.string().datetime().optional(),
 }).partial().strict();
+
+export const adminCourseReviewSchema = z.object({
+  action: z.enum(["approve", "request_changes", "lock", "unlock"]),
+  note: optionalNullable(z.string().trim().max(1_000)).optional(),
+  publish: z.boolean().optional(),
+}).strict();
 
 export const adminLessonCreateSchema = lessonCreateSchema;
 export const adminLessonUpdateSchema = lessonUpdateSchema;

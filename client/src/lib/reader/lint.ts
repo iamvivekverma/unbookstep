@@ -73,9 +73,9 @@ export function lintLesson(markdown: string, options: { title?: string; kind?: "
       walkInline(inlines, (node) => {
         if (node.type === "image") {
           const where = classifyImage(node.src);
-          if (where.kind === "external") add("warning", `The picture "${node.alt || node.src}" is on another website, so it is not shown to students (their privacy is protected). Put it in the site's images folder and use an address like /images/name.png.`);
-          else if (where.kind === "blocked") add("error", `The picture address "${node.src.slice(0, 60)}" cannot be used. Use /images/name.png.`);
-          if (!node.alt.trim()) add("warning", "A picture has no description. Write one between the brackets, for example ![Diagram of the three stages](/images/stages.png). It helps screen readers and shows if the picture fails to load.");
+          if (where.kind === "external") add("warning", `The picture "${node.alt || node.src}" is on another website, so it is not shown to students (their privacy is protected). Upload it with the Image button in the editor toolbar instead.`);
+          else if (where.kind === "blocked") add("error", `The picture address "${node.src.slice(0, 60)}" cannot be used. Upload an image using the Image button in the toolbar (for example /media/images/<id>).`);
+          if (!node.alt.trim()) add("warning", "A picture has no description. Write one between the brackets, for example ![Diagram of the three stages](/media/images/example). It helps screen readers and shows if the picture fails to load.");
         }
         if (node.type === "link") {
           if (!node.href.trim()) add("warning", `The link "${inlineToText(node.children).slice(0, 40)}" has no address.`);

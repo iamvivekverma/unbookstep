@@ -9,7 +9,7 @@ export const courseListQuerySchema = z.object({
   language: z.string().trim().max(64).optional(),
   q: z.string().trim().min(1).max(100).optional(),
   page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
 }).strict();
 
 /* ------------------------------------------------------------------ */
@@ -21,18 +21,20 @@ export const courseListQuerySchema = z.object({
  * (In zod 4 a default inside `.partial()` is still applied, so an update built from a schema with
  * defaults would quietly reset `isPublished`, `order`, `language` and `format` on every small edit.)
  */
+const blankToNullValue = (value: unknown) => (typeof value === "string" && value.trim() === "" ? null : value);
+
 export const courseFields = {
-  title: z.string().trim().min(1).max(160),
-  tagline: z.string().trim().min(1).max(280),
-  description: z.string().trim().min(1).max(20_000),
-  playlistUrl: nullableUrl,
+  title: z.string().trim().min(1, "Give the course a title.").max(160, "Course title cannot exceed 160 characters."),
+  tagline: z.string().trim().min(1, "Give the course a short tagline.").max(280, "Course tagline cannot exceed 280 characters."),
+  description: z.string().trim().min(1, "Add a course description.").max(20_000, "Course description cannot exceed 20,000 characters."),
+  playlistUrl: z.preprocess(blankToNullValue, nullableUrl),
   mentorId: objectId.nullable().optional(),
-  startDate: z.coerce.date().nullable().optional(),
-  language: z.string().trim().min(1).max(64),
+  startDate: z.preprocess(blankToNullValue, z.coerce.date().nullable().optional()),
+  language: z.string().trim().min(1, "Specify the course language.").max(64),
   isPublished: z.boolean(),
   order: z.coerce.number().int().min(0).max(1_000_000),
   format: z.enum(["video", "written", "both"]),
-  syllabusMarkdown: z.string().max(100_000).nullable().optional(),
+  syllabusMarkdown: z.preprocess(blankToNullValue, z.string().max(100_000).nullable().optional()),
 };
 
 export const courseCreateSchema = z.object({
@@ -45,7 +47,13 @@ export const courseCreateSchema = z.object({
 }).strict();
 
 /** A partial update. The slug is not here: a course's address does not change through the mentor API. */
-export const courseUpdateSchema = z.object(courseFields).partial().strict();
+export const courseUpdateSchema = z
+  .object({
+    ...courseFields,
+    expectedUpdatedAt: z.string().datetime().optional(),
+  })
+  .partial()
+  .strict();
 
 /* ------------------------------------------------------------------ */
 /* Lessons                                                             */
@@ -102,8 +110,8 @@ export type LessonShape = {
 export function lessonShapeProblems(lesson: LessonShape): Array<{ path: string; message: string }> {
   const problems: Array<{ path: string; message: string }> = [];
   const kind = lesson.kind ?? "video";
-  if (kind === "video" && !lesson.youtubeId) {
-    problems.push({ path: "youtubeId", message: "A video lesson needs a YouTube link or video ID." });
+  if (kind === "video" && lesson.isPublished !== false && !lesson.youtubeId) {
+    problems.push({ path: "youtubeId", message: "A published video lesson needs a YouTube link or video ID. Save it as a draft until the video is ready." });
   }
   if (kind === "article" && lesson.isPublished !== false && !(lesson.notesMarkdown ?? "").trim()) {
     problems.push({ path: "notesMarkdown", message: "A published written lesson needs some text. Save it as a draft until it is ready." });

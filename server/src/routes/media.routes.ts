@@ -12,6 +12,13 @@ import { objectId } from "../validators/common.validators.js";
 
 const router = Router();
 
+router.get(
+  "/images",
+  authenticate,
+  requireRole(UserRole.MENTOR, UserRole.ADMIN),
+  asyncHandler(MediaController.listImages)
+);
+
 router.post(
   "/images",
   authenticate,
@@ -23,6 +30,15 @@ router.post(
     limit: MAX_IMAGE_BYTES,
   }),
   asyncHandler(MediaController.uploadImage)
+);
+
+router.delete(
+  "/images/:id",
+  authenticate,
+  requireRole(UserRole.MENTOR, UserRole.ADMIN),
+  requireCsrf,
+  validate({ params: z.object({ id: objectId }).strict() }),
+  asyncHandler(MediaController.deleteImage)
 );
 
 router.get(

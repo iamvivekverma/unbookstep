@@ -13,13 +13,10 @@ export function isAdminAllowed(email: string, role: UserRole): boolean {
   return true;
 }
 
-export const requireAdminAccess: RequestHandler = (req, res, next): void => {
-  res.setHeader("Cache-Control", "private, no-store, max-age=0");
-  res.setHeader("X-Robots-Tag", "noindex, nofollow");
-
+function verifyAdminRequest(req: Parameters<RequestHandler>[0], res: Parameters<RequestHandler>[1]): boolean {
   if (!req.user) {
     res.status(401).json({ ok: false, error: { code: "UNAUTHENTICATED", message: "Authentication is required." } });
-    return;
+    return false;
   }
 
   if (!isAdminAllowed(req.user.email, req.user.role)) {
@@ -28,7 +25,7 @@ export const requireAdminAccess: RequestHandler = (req, res, next): void => {
       ok: false,
       error: { code: "FORBIDDEN", message: "You do not have permission to perform this action." },
     });
-    return;
+    return false;
   }
 
   if (env.ADMIN_ALLOWED_IPS.size > 0) {
@@ -39,10 +36,18 @@ export const requireAdminAccess: RequestHandler = (req, res, next): void => {
         ok: false,
         error: { code: "FORBIDDEN", message: "Admin access is not allowed from this network address." },
       });
-      return;
+      return false;
     }
   }
 
+  return true;
+}
+
+export const requireAdminAccess: RequestHandler = (req, res, next): void => {
+  res.setHeader("Cache-Control", "private, no-store, max-age=0");
+  res.setHeader("X-Robots-Tag", "noindex, nofollow");
+
+  if (!verifyAdminRequest(req, res)) return;
   next();
 };
 
@@ -58,6 +63,10 @@ export function requireRole(...allowedRoles: UserRole[]) {
         ok: false,
         error: { code: "FORBIDDEN", message: "You do not have permission to perform this action." },
       });
+      return;
+    }
+
+    if (req.user.role === UserRole.ADMIN && !verifyAdminRequest(req, res)) {
       return;
     }
 

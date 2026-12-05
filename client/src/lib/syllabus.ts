@@ -70,14 +70,27 @@ export function readLessonTags(text: string): number[] {
 
 // A topic's key comes from its words only, never from its lesson links, so re-pointing a topic at a
 // different lesson does not change the key (which would silently wipe students' saved ticks).
-const slug = (s: string) =>
-  s
+const slug = (s: string) => {
+  const cleaned = s
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/\[v\d+(?:\s*-\s*v?\d+)?\]/g, "")
     .replace(/[`*_]/g, "")
+    .trim();
+  const ascii = cleaned
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 60) || "item";
+    .slice(0, 60);
+  if (ascii) return ascii;
+  if (!cleaned) return "item";
+  let hash = 2166136261;
+  for (let i = 0; i < cleaned.length; i += 1) {
+    hash ^= cleaned.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `t-${(hash >>> 0).toString(36)}`;
+};
 
 export function parseSyllabus(md?: string | null): Syllabus {
   const out: Syllabus = { overview: "", modules: [], topicCount: 0, projectCount: 0 };

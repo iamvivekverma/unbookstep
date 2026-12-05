@@ -40,9 +40,9 @@ export default async function LessonPage({ params }: { params: Params }) {
   const { course, lessons } = outlineResult.data;
 
   // Written tutorials read on this page. A video course plays its lessons on the course page.
-  if (course.format !== "written") redirect(videoLessonHref(slug, lesson.order));
-  // One address per lesson: a lesson number or id in the URL moves to the lesson's own address.
-  if (ref !== lesson.slug) permanentRedirect(lessonHref(slug, lesson.slug));
+  if (course.format !== "written") redirect(videoLessonHref(course.slug, lesson.order));
+  // One address per lesson and course: an old slug, lesson number, or id moves to the canonical address.
+  if (course.slug !== slug || ref !== lesson.slug) permanentRedirect(lessonHref(course.slug, lesson.slug));
 
   const { blocks, toc } = prepareArticle(parseMarkdown(lesson.body), { title: lesson.title });
   const index = lessons.findIndex((item) => item.id === lesson.id);

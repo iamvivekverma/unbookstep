@@ -31,7 +31,8 @@ function AuthState({ children }: { children: ReactNode }) {
       return { ...res.user, image: res.user.avatarUrl };
     },
     retry: false,
-    staleTime: 5 * 60_000,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
   const qc = useQueryClient();
   useEffect(() => {
@@ -53,7 +54,7 @@ function AuthState({ children }: { children: ReactNode }) {
 }
 
 export default function SessionProvider({ children }: { children: ReactNode }) {
-  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } }));
+  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true } } }));
   return <QueryClientProvider client={client}><AuthState>{children}</AuthState></QueryClientProvider>;
 }
 

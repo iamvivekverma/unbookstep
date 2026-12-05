@@ -65,6 +65,14 @@ export function analyzeSyllabus(syllabus: Syllabus, lessons: LessonRef[]): Analy
         });
         continue;
       }
+      const target = known.get(n);
+      if (target?.isPublished === false) {
+        issues.push({
+          id: `draft-${t.line}-${n}`,
+          level: "warning",
+          message: `${quote(t.text)} links to lesson ${n}, which is still a draft and hidden from students until published.`,
+        });
+      }
       const at = usage.get(n) ?? [];
       at.push({ topic: t.text, module: m.title, line: t.line });
       usage.set(n, at);

@@ -88,17 +88,21 @@ export class AccountService {
     try {
       await session.withTransaction(async () => {
         const mentor = await MentorModel.findOne({ userId }).session(session).lean();
-        const courseIds = mentor ? (await CourseModel.find({ mentorId: mentor._id }).session(session).select("_id").lean()).map((course) => course._id) : [];
-        const courseLessonIds = courseIds.length ? (await LessonModel.find({ courseId: op({ $in: courseIds }) }).session(session).select("_id").lean()).map((lesson) => lesson._id) : [];
+        if (mentor) {
+          const activeCourses = await CourseModel.exists({ mentorId: mentor._id, archivedAt: null }).session(session);
+          if (activeCourses) {
+            throw new ApiError(
+              409,
+              "MENTOR_HAS_ACTIVE_COURSES",
+              "Archive your active courses or ask an admin to reassign them before deleting your mentor account."
+            );
+          }
+          // Preserve archived courses and student progress safely; remove personal attribution only.
+          await CourseModel.updateMany({ mentorId: mentor._id }, { $set: { mentorId: null } }).session(session);
+          await MentorModel.deleteOne({ _id: mentor._id }).session(session);
+        }
         const applications = await MentorApplicationModel.find({ email }).session(session).select("_id").lean();
         const applicationIds = applications.map((application) => application._id);
-
-        if (courseIds.length) {
-          await LessonQuizModel.deleteMany({ lessonId: op({ $in: courseLessonIds }) }).session(session);
-          await LessonModel.deleteMany({ courseId: op({ $in: courseIds }) }).session(session);
-          await CourseModel.deleteMany({ _id: op({ $in: courseIds }) }).session(session);
-        }
-        if (mentor) await MentorModel.deleteOne({ _id: mentor._id }).session(session);
         await MentorApplicationModel.deleteMany({ email }).session(session);
 
         // Retain replies written by other people, but replace this account's

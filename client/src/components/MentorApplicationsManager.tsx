@@ -32,25 +32,67 @@ type MentorApplication = {
   createdAt: string;
 };
 
+type AdminMentorRow = {
+  id: string;
+  name: string;
+  slug: string;
+  title: string;
+  email: string | null;
+  userRole: string | null;
+  isSuspended: boolean;
+  suspendedAt: string | null;
+  suspensionReason: string | null;
+  courseCount: number;
+  publishedCourseCount: number;
+  createdAt: string;
+};
+
 type Counts = { total: number; pending: number; approved: number; rejected: number };
 type PageMeta = { page: number; limit: number; total: number; totalPages: number };
-type StatusFilter = "all" | "pending" | "approved" | "rejected";
+type StatusFilter = "pending" | "approved" | "rejected" | "all";
+type SubSection = "applications" | "directory";
 
 const PAGE_LIMIT = 20;
 
+function waitingLabel(createdAtIso: string): { text: string; overdue: boolean } {
+  const days = Math.max(0, Math.floor((Date.now() - new Date(createdAtIso).getTime()) / 86_400_000));
+  if (days === 0) return { text: "Submitted today", overdue: false };
+  if (days === 1) return { text: "Waiting 1 day", overdue: false };
+  return { text: `Waiting ${days} days`, overdue: days >= 2 };
+}
+
 export default function MentorApplicationsManager() {
   const confirmDialog = useConfirm();
+  const [section, setSection] = useState<SubSection>("applications");
   const [applications, setApplications] = useState<MentorApplication[]>([]);
+  const [mentors, setMentors] = useState<AdminMentorRow[]>([]);
   const [counts, setCounts] = useState<Counts>({ total: 0, pending: 0, approved: 0, rejected: 0 });
   const [meta, setMeta] = useState<PageMeta>({ page: 1, limit: PAGE_LIMIT, total: 0, totalPages: 1 });
-  const [filter, setFilter] = useState<StatusFilter>("all");
+  const [filter, setFilter] = useState<StatusFilter>("pending");
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [suspendingId, setSuspendingId] = useState<string | null>(null);
+  const [suspendReason, setSuspendReason] = useState("");
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  const loadDirectory = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await apiClient.request<{ items: AdminMentorRow[] }>("/mentors/admin/directory?page=1&limit=100");
+      setMentors(data.items ?? []);
+    } catch (error) {
+      setToast({
+        message: error instanceof ApiClientError ? error.message : "Failed to load mentor directory.",
+        type: "error",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   const loadApplications = useCallback(async (targetFilter: StatusFilter = filter, targetPage: number = page) => {
     abortRef.current?.abort();
@@ -83,17 +125,20 @@ export default function MentorApplicationsManager() {
   }, [filter, page]);
 
   useEffect(() => {
-    void loadApplications(filter, page);
-    return () => abortRef.current?.abort();
-  }, [filter, page, loadApplications]);
+    if (section === "applications") {
+      void loadApplications(filter, page);
+      return () => abortRef.current?.abort();
+    }
+    void loadDirectory();
+  }, [section, filter, page, loadApplications, loadDirectory]);
 
   async function handleApprove(app: MentorApplication) {
     const needsOverride = app.emailVerified === false;
     const confirmed = await confirmDialog({
       title: needsOverride ? "Approve unverified application?" : `Approve ${app.name}?`,
       message: needsOverride
-        ? `This legacy application's email (${app.email}) was never verified by OTP. Approving grants mentor privileges to whoever owns ${app.email}. Confirm you verified ownership manually.`
-        : `Approve ${app.name} as a technical mentor and email onboarding details to ${app.email}?`,
+        ? `This legacy application's email (${app.email}) was never verified by OTP. Approving grants Mentor Studio authoring access to whoever owns ${app.email}. Confirm you verified ownership manually.`
+        : `Approve ${app.name} as a technical mentor? This grants Mentor Studio authoring access to ${app.email} (courses still require admin review before publishing).`,
       confirmText: needsOverride ? "Confirm & Approve" : "Approve Mentor",
       danger: needsOverride,
     });
@@ -128,22 +173,92 @@ export default function MentorApplicationsManager() {
   }
 
   async function submitReject(id: string) {
-    const finalReason = rejectReason.trim() || "No reason supplied.";
+    const finalReason = rejectReason.trim();
+    if (finalReason.length < 2) {
+      setToast({ message: "Enter a brief reason to send in the rejection email.", type: "error" });
+      return;
+    }
     setActionLoading(id);
     try {
-      await apiClient.request(`/mentors/admin/applications/${id}/reject`, {
+      const res = await apiClient.request<{ emailSent?: boolean }>(`/mentors/admin/applications/${id}/reject`, {
         method: "POST",
         body: JSON.stringify({ reason: finalReason }),
       });
       setRejectingId(null);
       setRejectReason("");
-      setToast({ message: "Application rejected.", type: "success" });
+      setToast({
+        message: res?.emailSent === false
+          ? "Application rejected, but the rejection email failed to dispatch."
+          : "Application rejected and feedback email sent to applicant.",
+        type: res?.emailSent === false ? "error" : "success",
+      });
       await loadApplications(filter, page);
     } catch (error) {
       setToast({
         message: error instanceof ApiClientError ? error.message : "Network error rejecting application.",
         type: "error",
       });
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  async function handleResendWelcome(app: MentorApplication) {
+    setActionLoading(app.id);
+    try {
+      const res = await apiClient.request<{ emailSent?: boolean }>(`/mentors/admin/applications/${app.id}/resend-welcome`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setToast({
+        message: res.emailSent ? `Welcome email re-sent to ${app.email}.` : "Email server failed to deliver the welcome email.",
+        type: res.emailSent ? "success" : "error",
+      });
+      await loadApplications(filter, page);
+    } catch (error) {
+      setToast({ message: error instanceof ApiClientError ? error.message : "Could not resend welcome email.", type: "error" });
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  async function handleSuspendMentor(mentorId: string) {
+    const reason = suspendReason.trim();
+    if (reason.length < 2) {
+      setToast({ message: "Enter a short reason for suspending this mentor.", type: "error" });
+      return;
+    }
+    setActionLoading(mentorId);
+    try {
+      await apiClient.request(`/mentors/admin/${mentorId}/suspend`, {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      });
+      setSuspendingId(null);
+      setSuspendReason("");
+      setToast({ message: "Mentor suspended. Studio access revoked and live courses unpublished.", type: "success" });
+      await loadDirectory();
+    } catch (error) {
+      setToast({ message: error instanceof ApiClientError ? error.message : "Failed to suspend mentor.", type: "error" });
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  async function handleReactivateMentor(mentor: AdminMentorRow) {
+    const confirmed = await confirmDialog({
+      title: `Reactivate ${mentor.name}?`,
+      message: "This restores Mentor Studio authoring access. Previously unpublished courses remain unpublished until reviewed.",
+      confirmText: "Reactivate",
+    });
+    if (!confirmed) return;
+    setActionLoading(mentor.id);
+    try {
+      await apiClient.request(`/mentors/admin/${mentor.id}/reactivate`, { method: "POST", body: JSON.stringify({}) });
+      setToast({ message: `${mentor.name} reactivated.`, type: "success" });
+      await loadDirectory();
+    } catch (error) {
+      setToast({ message: error instanceof ApiClientError ? error.message : "Failed to reactivate mentor.", type: "error" });
     } finally {
       setActionLoading(null);
     }
@@ -185,29 +300,144 @@ export default function MentorApplicationsManager() {
         </div>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line-soft)] pb-3">
-        {(["all", "pending", "approved", "rejected"] as const).map((tab) => (
+      {/* Section switcher: Review Applications vs Mentor Directory */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line-soft)] pb-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            key={tab}
             type="button"
-            onClick={() => {
-              setFilter(tab);
-              setPage(1);
-            }}
+            onClick={() => setSection("applications")}
             className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
-              filter === tab
+              section === "applications"
                 ? "bg-[var(--ink)] text-[var(--bg)]"
                 : "text-muted hover:text-ink hover:bg-[var(--nav-hover)]"
             }`}
           >
-            {tab}
+            Applications ({counts.pending} pending)
           </button>
-        ))}
+          <button
+            type="button"
+            onClick={() => setSection("directory")}
+            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
+              section === "directory"
+                ? "bg-[var(--ink)] text-[var(--bg)]"
+                : "text-muted hover:text-ink hover:bg-[var(--nav-hover)]"
+            }`}
+          >
+            Mentor Directory ({counts.approved})
+          </button>
+        </div>
+
+        {section === "applications" ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(["pending", "approved", "rejected", "all"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => {
+                  setFilter(tab);
+                  setPage(1);
+                }}
+                className={`rounded-full px-3 py-1 text-xs font-semibold capitalize transition-all ${
+                  filter === tab
+                    ? "bg-ink/10 text-ink border border-[var(--line)]"
+                    : "text-muted hover:text-ink"
+                }`}
+              >
+                {tab}
+                {tab === "pending" && counts.pending > 0 ? ` (${counts.pending})` : ""}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
-      {/* Applications List */}
-      {loading ? (
+      {section === "directory" ? (
+        loading ? (
+          <div className="py-12 text-center text-sm text-muted">Loading mentors...</div>
+        ) : mentors.length === 0 ? (
+          <div className="py-16 text-center rounded-2xl border border-[var(--line)] bg-[var(--surface)]">
+            <p className="text-muted text-sm">No mentor profiles exist yet.</p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {mentors.map((mentor) => (
+              <div key={mentor.id} className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-bold text-ink">{mentor.name}</h3>
+                      <span className="text-xs text-muted">{mentor.title}</span>
+                      {mentor.isSuspended ? (
+                        <span className="rounded-full border border-danger/30 bg-danger/10 px-2.5 py-0.5 text-[11px] font-semibold text-danger">
+                          Suspended
+                        </span>
+                      ) : (
+                        <span className="rounded-full border border-line bg-ink/5 px-2.5 py-0.5 text-[11px] font-semibold text-ink">
+                          Active
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs text-muted">
+                      {mentor.email ?? "No linked account"} · {mentor.courseCount} courses ({mentor.publishedCourseCount} live)
+                    </p>
+                    {mentor.isSuspended && mentor.suspensionReason ? (
+                      <p className="mt-1 text-xs text-danger">Reason: {mentor.suspensionReason}</p>
+                    ) : null}
+                  </div>
+                  <div>
+                    {mentor.isSuspended ? (
+                      <button
+                        type="button"
+                        disabled={actionLoading === mentor.id}
+                        onClick={() => void handleReactivateMentor(mentor)}
+                        className="button button-primary button-xs"
+                      >
+                        Reactivate
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={actionLoading === mentor.id}
+                        onClick={() => {
+                          setSuspendingId(suspendingId === mentor.id ? null : mentor.id);
+                          setSuspendReason("");
+                        }}
+                        className="button button-quiet button-xs button-danger-quiet"
+                      >
+                        Suspend access
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {suspendingId === mentor.id ? (
+                  <div className="pt-3 border-t border-[var(--line-soft)] space-y-2">
+                    <textarea
+                      rows={2}
+                      value={suspendReason}
+                      onChange={(e) => setSuspendReason(e.target.value)}
+                      placeholder="Reason for suspending this mentor (unpublishes active courses and revokes studio access)..."
+                      className="field text-sm"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={() => setSuspendingId(null)} className="button button-ghost button-xs">
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={actionLoading === mentor.id}
+                        onClick={() => void handleSuspendMentor(mentor.id)}
+                        className="button button-quiet button-xs button-danger-quiet"
+                      >
+                        Confirm Suspend
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        )
+      ) : loading ? (
         <div className="py-12 text-center text-sm text-muted">Loading applications...</div>
       ) : applications.length === 0 ? (
         <div className="py-16 text-center rounded-2xl border border-[var(--line)] bg-[var(--surface)]">
@@ -259,6 +489,14 @@ export default function MentorApplicationsManager() {
                         <Clock size={12} />
                         Applied: {new Date(app.createdAt).toLocaleDateString()}
                       </span>
+                      {app.status === "pending" ? (() => {
+                        const sla = waitingLabel(app.createdAt);
+                        return (
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${sla.overdue ? "bg-danger/10 text-danger border border-danger/25" : "bg-ink/5 text-muted border border-line"}`}>
+                            {sla.text}
+                          </span>
+                        );
+                      })() : null}
                     </div>
                   </div>
 
@@ -314,12 +552,12 @@ export default function MentorApplicationsManager() {
                   rejectingId === app.id ? (
                     <div className="pt-3 border-t border-[var(--line-soft)] space-y-3">
                       <label className="block text-xs font-medium text-muted">
-                        Rejection reason (stored for audit notes)
+                        Rejection feedback (emailed to the applicant and stored in audit logs)
                         <textarea
                           rows={2}
                           value={rejectReason}
                           onChange={(e) => setRejectReason(e.target.value)}
-                          placeholder="Optional reason for rejecting this application..."
+                          placeholder="Explain clearly what to strengthen before re-applying..."
                           className="field mt-1.5"
                           maxLength={1000}
                         />
@@ -373,17 +611,27 @@ export default function MentorApplicationsManager() {
                 )}
 
                 {app.status === "approved" && (
-                  <div className="pt-2 text-xs text-ink flex items-center gap-1.5 flex-wrap">
-                    <Check size={14} />
-                    <span>
-                      Approved by {app.reviewedBy || "Admin"}
-                      {app.reviewedAt ? ` on ${new Date(app.reviewedAt).toLocaleDateString()}` : ""}.{" "}
-                      {app.approvalEmailSent === false
-                        ? `Welcome email failed to send to ${app.email} — notify them directly.`
-                        : app.approvalEmailSent === true
-                          ? `Welcome email sent to ${app.email}.`
-                          : `Onboarding email: ${app.email}.`}
-                    </span>
+                  <div className="pt-2 text-xs text-ink flex items-center justify-between gap-2 flex-wrap border-t border-[var(--line-soft)]">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Check size={14} />
+                      <span>
+                        Approved by {app.reviewedBy || "Admin"}
+                        {app.reviewedAt ? ` on ${new Date(app.reviewedAt).toLocaleDateString()}` : ""}.{" "}
+                        {app.approvalEmailSent === false
+                          ? `Welcome email failed to send to ${app.email}.`
+                          : app.approvalEmailSent === true
+                            ? `Welcome email sent to ${app.email}.`
+                            : `Onboarding email: ${app.email}.`}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={actionLoading === app.id}
+                      onClick={() => void handleResendWelcome(app)}
+                      className="button button-ghost button-xs"
+                    >
+                      {app.approvalEmailSent === false ? "Retry welcome email" : "Resend welcome email"}
+                    </button>
                   </div>
                 )}
 

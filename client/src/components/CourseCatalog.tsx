@@ -46,7 +46,14 @@ export default function CourseCatalog({
   }, [languageMenuOpen]);
 
   const availableLanguages = useMemo(() => {
-    return Array.from(new Set(courses.map((c) => c.language?.trim()).filter(Boolean) as string[]));
+    const byKey = new Map<string, string>();
+    for (const c of courses) {
+      const lang = c.language?.trim();
+      if (!lang) continue;
+      const key = lang.toLowerCase();
+      if (!byKey.has(key)) byKey.set(key, lang);
+    }
+    return Array.from(byKey.values());
   }, [courses]);
 
   const activeMentorName = useMemo(() => {

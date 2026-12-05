@@ -57,6 +57,13 @@ export default function ProfilePage() {
   const [accountMessage, setAccountMessage] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [mentorStatus, setMentorStatus] = useState<{
+    status: "pending" | "approved" | "rejected";
+    notes: string | null;
+    revokedAt: string | null;
+    suspensionReason: string | null;
+    createdAt: string;
+  } | null>(null);
 
   useEffect(() => {
     if (status !== "authenticated") return;
@@ -69,6 +76,14 @@ export default function ProfilePage() {
       })
       .catch(() => {
         if (!cancelled) setError(true);
+      });
+
+    apiClient.request<{ application: typeof mentorStatus }>("/mentors/apply/my-status")
+      .then((json) => {
+        if (!cancelled) setMentorStatus(json.application ?? null);
+      })
+      .catch(() => {
+        /* non-blocking */
       });
 
     return () => {
@@ -199,6 +214,43 @@ export default function ProfilePage() {
         </p>
       )}
 
+      {mentorStatus ? (
+        <section className="profile-section mb-8 rounded-2xl border border-line bg-surface p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span className="profile-kicker block text-muted text-[12px] font-bold">Mentor Application</span>
+              <h2 className="mt-1 text-lg font-bold tracking-tight text-ink">
+                {mentorStatus.revokedAt
+                  ? "Mentor access suspended"
+                  : mentorStatus.status === "approved"
+                    ? "Approved mentor"
+                    : mentorStatus.status === "rejected"
+                      ? "Application not approved"
+                      : "Application under review"}
+              </h2>
+              <p className="mt-1 text-sm text-muted">
+                {mentorStatus.revokedAt
+                  ? mentorStatus.suspensionReason || "Contact support for help restoring mentor privileges."
+                  : mentorStatus.status === "approved"
+                    ? "Your mentor account is active. Open Mentor Studio to author and submit courses."
+                    : mentorStatus.status === "rejected"
+                      ? mentorStatus.notes || "You may update your details and re-apply anytime."
+                      : `Submitted on ${formatDate(mentorStatus.createdAt)}. We review mentor applications within 2 business days.`}
+              </p>
+            </div>
+            {mentorStatus.status === "approved" && !mentorStatus.revokedAt ? (
+              <Link href="/mentor/studio" className="button button-primary button-sm">
+                Open Mentor Studio
+              </Link>
+            ) : mentorStatus.status === "rejected" ? (
+              <Link href="/mentor/apply" className="button button-ghost button-sm">
+                Re-apply as Mentor
+              </Link>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
       <section className="profile-section mb-9 rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <span className="profile-kicker block text-muted text-[12px] font-bold">Account controls</span>
         <h2 className="mt-1 text-lg font-bold tracking-tight text-ink">Your data</h2>
@@ -212,6 +264,7 @@ export default function ProfilePage() {
           open={deleteOpen}
           busy={accountAction === "delete"}
           error={deleteError}
+          isMentor={session.user.role === "mentor"}
           onCancel={() => setDeleteOpen(false)}
           onConfirm={deleteAccount}
         />

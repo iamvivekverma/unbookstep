@@ -1,7 +1,8 @@
 import { Types } from "mongoose";
 import { CourseModel } from "../models/Course.model.js";
-import { LessonModel } from "../models/Lesson.model.js";
+import { LessonModel, liveLessonFilter } from "../models/Lesson.model.js";
 import { ApiError, notFound } from "../utils/api-error.js";
+import { recordAudit, type AuditActorRole } from "../utils/audit-log.js";
 import { op } from "../utils/mongo.js";
 import { remapSyllabusLessonTags, type CourseFormat } from "../utils/lesson-content.js";
 import {
@@ -70,13 +71,60 @@ export class LessonAuthoring {
   }
 
   static async create(course: CourseRef, input: LessonCreateInput) {
-    const plan = planLessonCreate(course.format, await this.siblings(course._id), input);
-    try {
-      const lesson = await LessonModel.create({ ...plan, courseId: course._id });
-      return lesson.toObject();
-    } catch (error) {
-      return translateDuplicateKey(error);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const plan = planLessonCreate(course.format, await this.siblings(course._id), input);
+      try {
+        const lesson = await LessonModel.create({ ...plan, courseId: course._id });
+        return lesson.toObject();
+      } catch (error) {
+        const dup = error as { code?: number; keyPattern?: Record<string, unknown> };
+        const canRetryAutoOrder = attempt === 0 && input.order === undefined && dup?.code === 11000 && dup.keyPattern && "order" in dup.keyPattern;
+        if (canRetryAutoOrder) continue;
+        return translateDuplicateKey(error);
+      }
     }
+    throw new ApiError(409, "LESSON_ORDER_TAKEN", "Another lesson already has that number. Reload and try again.");
+  }
+
+  /**
+   * Removes dangling [vN] syllabus links when lesson N is archived/deleted so a later reorder
+   * cannot point removed links at another shifted lesson.
+   */
+  static async unlinkDeletedLessonTag(courseId: Types.ObjectId, deletedOrder: number): Promise<void> {
+    if (!deletedOrder || deletedOrder < 1) return;
+    const course = await CourseModel.findById(courseId).select("syllabusMarkdown").lean();
+    if (!course?.syllabusMarkdown) return;
+    const rewritten = remapSyllabusLessonTags(course.syllabusMarkdown, new Map([[deletedOrder, 0]]));
+    if (rewritten !== course.syllabusMarkdown) {
+      await CourseModel.updateOne({ _id: courseId }, { $set: { syllabusMarkdown: rewritten } });
+    }
+  }
+
+  /**
+   * Prevents a live course from remaining published with zero live lessons after its last
+   * published lesson is archived or moved back to draft.
+   */
+  static async unpublishCourseIfNoLiveLessons(
+    courseId: Types.ObjectId,
+    actor?: { id: string; role: AuditActorRole; email?: string | null }
+  ): Promise<boolean> {
+    const course = await CourseModel.findOne({ _id: courseId, isPublished: true, archivedAt: null }).select("title").lean();
+    if (!course) return false;
+    const hasLiveLesson = await LessonModel.exists(liveLessonFilter({ courseId }));
+    if (hasLiveLesson) return false;
+    await CourseModel.updateOne({ _id: courseId }, { $set: { isPublished: false } });
+    if (actor) {
+      await recordAudit({
+        actorId: actor.id,
+        actorRole: actor.role,
+        actorEmail: actor.email ?? null,
+        action: "course.auto_unpublished",
+        entityType: "Course",
+        entityId: courseId,
+        summary: `Auto-unpublished course "${course.title}" because it has no live lessons left`,
+      });
+    }
+    return true;
   }
 
   static async update(course: CourseRef, lessonId: string, patch: LessonPatch) {

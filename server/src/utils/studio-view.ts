@@ -64,6 +64,13 @@ export function studioLessonView(lesson: Record<string, any>) {
  * One course formatted for Course Studio / Mentor Studio, including `mentorId` attribution.
  */
 export function studioCourseView(course: Record<string, any>, videos: Record<string, any>[]) {
+  const mentorObj = course.mentorId && typeof course.mentorId === "object" && "name" in course.mentorId ? course.mentorId : null;
+  const mentorId = course.mentorId && typeof course.mentorId === "object" && "_id" in course.mentorId
+    ? asId(course.mentorId._id)
+    : course.mentorId
+      ? asId(course.mentorId)
+      : null;
+  const reviewStatus = course.reviewStatus ?? (course.isPublished ? "approved" : "draft");
   return {
     id: asId(course._id),
     slug: course.slug,
@@ -71,9 +78,20 @@ export function studioCourseView(course: Record<string, any>, videos: Record<str
     tagline: course.tagline,
     description: course.description,
     playlistUrl: course.playlistUrl ?? null,
-    mentorId: course.mentorId ? asId(course.mentorId) : null,
+    mentorId,
+    mentorName: mentorObj ? String(mentorObj.name) : null,
+    mentorSlug: mentorObj && "slug" in mentorObj ? String(mentorObj.slug) : null,
     startDate: asDate(course.startDate),
     isPublished: Boolean(course.isPublished),
+    reviewStatus,
+    submittedForReviewAt: asDate(course.submittedForReviewAt),
+    reviewedAt: asDate(course.reviewedAt),
+    reviewNote: course.reviewNote ?? null,
+    lockedByAdmin: Boolean(course.lockedByAdmin),
+    lockReason: course.lockReason ?? null,
+    archivedAt: asDate(course.archivedAt),
+    createdAt: asDate(course.createdAt),
+    updatedAt: asDate(course.updatedAt),
     order: course.order,
     language: course.language ?? "Hindi",
     format: course.format ?? "both",

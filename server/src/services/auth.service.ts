@@ -66,10 +66,20 @@ export class AuthService {
 
   static async linkApprovedMentor(userId: unknown, email: string): Promise<boolean> {
     try {
-      const app = await MentorApplicationModel.findOne({ email: email.toLowerCase(), status: "approved", emailVerifiedAt: op({ $ne: null }) });
+      const app = await MentorApplicationModel.findOne({
+        email: email.toLowerCase(),
+        status: "approved",
+        revokedAt: null,
+        emailVerifiedAt: op({ $ne: null }),
+      });
       if (!app) return false;
+      const suspended = await MentorModel.exists({
+        $or: [{ userId }, { sourceApplicationId: app._id }],
+        isSuspended: true,
+      });
+      if (suspended) return false;
       const linkedMentor = await MentorModel.updateOne(
-        { userId: null, sourceApplicationId: app._id },
+        { userId: null, sourceApplicationId: app._id, isSuspended: op({ $ne: true }) },
         { $set: { userId } }
       );
       const promotedUser = await UserModel.updateOne({ _id: userId, role: UserRole.STUDENT }, { $set: { role: UserRole.MENTOR } });

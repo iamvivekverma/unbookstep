@@ -27,6 +27,9 @@ export interface IMentor {
   topics: string[];
   social: IMentorSocialLinks;
   isFeatured: boolean;
+  isSuspended: boolean;
+  suspendedAt?: Date | null;
+  suspensionReason?: string | null;
   order: number;
   createdAt: Date;
   updatedAt: Date;
@@ -57,6 +60,9 @@ const MentorSchema = new Schema<IMentor>(
       website: { type: String, default: null },
     },
     isFeatured: { type: Boolean, default: true },
+    isSuspended: { type: Boolean, default: false, index: true },
+    suspendedAt: { type: Date, default: null },
+    suspensionReason: { type: String, default: null, maxlength: 500 },
     order: { type: Number, default: 0 },
   },
   { timestamps: true, versionKey: false }

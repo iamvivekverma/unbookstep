@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { listCourses } from "@/api/server";
+import { fetchCoursesResult } from "@/api/server";
 import CourseCatalog from "@/components/CourseCatalog";
 
 export const metadata = {
@@ -16,7 +16,8 @@ export default async function CoursesPage({
   const params = searchParams ? await searchParams : {};
   const initialFormat = params.format === "video" || params.format === "written" ? params.format : "all";
   const initialMentor = params.mentor?.trim() || "all";
-  const courses = await listCourses();
+  const result = await fetchCoursesResult();
+  const courses = result.status === "ok" ? result.data : [];
 
   return (
     <div className="inner-page">
@@ -28,7 +29,13 @@ export default async function CoursesPage({
         </p>
       </div>
 
-      {courses.length > 0 ? (
+      {result.status === "error" ? (
+        <div className="empty-state" role="alert">
+          <span>Service unavailable</span>
+          <h2>Courses could not be loaded right now.</h2>
+          <p>The catalog service took too long or returned an error. Refresh this page in a moment.</p>
+        </div>
+      ) : courses.length > 0 ? (
         <Suspense fallback={<div className="py-12 text-center text-muted">Loading courses...</div>}>
           <CourseCatalog courses={courses} initialFormat={initialFormat} initialMentor={initialMentor} />
         </Suspense>

@@ -6,6 +6,7 @@ type Props = {
   open: boolean;
   busy: boolean;
   error: string | null;
+  isMentor?: boolean;
   onCancel: () => void;
   /** Called with what the person typed. The caller does the request and reports errors back. */
   onConfirm: (values: { confirmation: string; currentPassword?: string }) => void;
@@ -16,7 +17,7 @@ type Props = {
  * their password. The password field is a real masked input, unlike a browser prompt() box,
  * which would show the password in plain text on screen.
  */
-export default function DeleteAccountDialog({ open, busy, error, onCancel, onConfirm }: Props) {
+export default function DeleteAccountDialog({ open, busy, error, isMentor = false, onCancel, onConfirm }: Props) {
   const [confirmation, setConfirmation] = useState("");
   const [password, setPassword] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -84,6 +85,11 @@ export default function DeleteAccountDialog({ open, busy, error, onCancel, onCon
         <p id="delete-account-desc" className="mt-2 text-[13.5px] leading-relaxed text-muted">
           This permanently removes your account, learning progress, notes and the posts you wrote. It cannot be undone.
         </p>
+        {isMentor ? (
+          <p className="mt-2.5 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-[12.5px] leading-relaxed text-danger">
+            Mentor account check: archive your active courses in Mentor Studio (or ask an admin to reassign them) before deleting your account. Archived courses remain preserved without your author link.
+          </p>
+        ) : null}
 
         <label className="mt-5 block text-[12.5px] font-medium text-ink">
           Type DELETE to confirm

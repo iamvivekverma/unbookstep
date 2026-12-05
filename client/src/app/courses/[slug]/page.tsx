@@ -3,7 +3,7 @@ import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { fetchCourseBySlug, fetchCourseOutline } from "@/api/server";
 import { parseLessonParam } from "@/lib/lesson-navigation";
 import { resolveLessonRef } from "@/lib/reader/outline";
-import { lessonHref } from "@/lib/reader/urls";
+import { courseHref, lessonHref } from "@/lib/reader/urls";
 import CourseViewer from "@/components/CourseViewer";
 
 export async function generateMetadata({
@@ -14,7 +14,8 @@ export async function generateMetadata({
   const { slug } = await params;
   const outline = await fetchCourseOutline(slug);
   if (outline.status === "ok") {
-    return { title: outline.data.course.title, description: outline.data.course.tagline, alternates: { canonical: `/courses/${slug}` } };
+    const canonicalSlug = outline.data.course.slug;
+    return { title: outline.data.course.title, description: outline.data.course.tagline, alternates: { canonical: courseHref(canonicalSlug) } };
   }
   return { title: "Course" };
 }
@@ -32,13 +33,17 @@ export default async function CourseDetailPage({
   // A written tutorial has no front page of its own: opening it opens its first lesson, and every lesson
   // has its own address (see [lesson]/page.tsx). The outline is light (no lesson text), so this costs little.
   const outline = await fetchCourseOutline(slug);
+  if (outline.status === "error") throw new Error(outline.message || "Course service is currently unavailable.");
+  if (outline.status === "ok" && outline.data.course.slug !== slug) {
+    permanentRedirect(lesson ? `${courseHref(outline.data.course.slug)}?lesson=${encodeURIComponent(lesson)}` : courseHref(outline.data.course.slug));
+  }
   if (outline.status === "ok" && outline.data.course.format === "written") {
     const { course, lessons } = outline.data;
     const wanted = resolveLessonRef(lessons, lesson ?? "");
     // An older link such as ?lesson=3 moves for good to that lesson's own address.
-    if (lesson && wanted) permanentRedirect(lessonHref(slug, wanted.slug));
+    if (lesson && wanted) permanentRedirect(lessonHref(course.slug, wanted.slug));
     // The plain course address only points at "the start", which can change, so this move is not permanent.
-    if (lessons[0]) redirect(lessonHref(slug, lessons[0].slug));
+    if (lessons[0]) redirect(lessonHref(course.slug, lessons[0].slug));
     return (
       <div className="inner-page mx-auto w-[min(640px,calc(100%-40px))] pt-28 pb-24 text-center">
         <h1 className="text-[clamp(28px,4vw,40px)] font-bold tracking-tight text-ink">{course.title}</h1>
@@ -54,6 +59,9 @@ export default async function CourseDetailPage({
   if (result.status === "not_found") notFound();
   if (result.status === "error") throw new Error(result.message || "Course service is currently unavailable.");
   const course = result.data;
+  if (course.slug !== slug) {
+    permanentRedirect(lesson ? `${courseHref(course.slug)}?lesson=${encodeURIComponent(lesson)}` : courseHref(course.slug));
+  }
 
   // Which lesson to open. A link that names one (?lesson=4) wins and stays put. Otherwise a signed-in
   // student with progress starts at their next lesson instead of lesson 1.

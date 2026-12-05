@@ -77,7 +77,7 @@ export function lessonPayload(form: LessonForm, mode: "create" | "update"): Reco
     isPublished: form.isPublished,
   };
   if (form.kind === "video") {
-    body.youtubeId = form.youtubeId.trim();
+    body.youtubeId = form.youtubeId.trim() || null;
     body.durationSecs = parseDuration(form.duration) ?? null;
   } else {
     body.youtubeId = null;
@@ -105,7 +105,11 @@ export function validateLessonForm(form: LessonForm): FormProblems {
   }
   if (form.section.trim().length > 120) problems.section = "Keep the section name under 120 characters.";
   if (form.kind === "video") {
-    if (!parseYouTubeId(form.youtubeId)) problems.youtubeId = form.youtubeId.trim() ? "That is not a YouTube link or an 11-character video ID." : "Add the YouTube link or video ID.";
+    if (form.youtubeId.trim()) {
+      if (!parseYouTubeId(form.youtubeId)) problems.youtubeId = "That is not a YouTube link or an 11-character video ID.";
+    } else if (form.isPublished) {
+      problems.youtubeId = "Add the YouTube link or video ID (or save it as a draft until the video is ready).";
+    }
     if (parseDuration(form.duration) === undefined) problems.duration = "Use minutes and seconds, like 12:30, or a number of seconds.";
   } else if (form.isPublished && !form.notesMarkdown.trim()) {
     problems.notesMarkdown = "A published written lesson needs some text. Save it as a draft until it is ready.";
@@ -208,4 +212,32 @@ export function ago(timestamp: number, now = Date.now()): string {
   const hours = Math.round(minutes / 60);
   if (hours < 48) return `${hours} h ago`;
   return `${Math.round(hours / 24)} days ago`;
+}
+
+export const courseDraftKey = (courseIdOrNew: string) => `unbookstep:studio:course-draft:${courseIdOrNew}`;
+
+export function writeCourseDraft<T>(storage: StorageLike | null, key: string, form: T, now = Date.now()): void {
+  try {
+    storage?.setItem(key, JSON.stringify({ form, savedAt: now }));
+  } catch {
+    /* ignore quota/private mode */
+  }
+}
+
+export function readCourseDraft<T>(storage: StorageLike | null, key: string): { form: T; savedAt: number } | null {
+  try {
+    const parsed = JSON.parse(storage?.getItem(key) ?? "null") as { form?: T; savedAt?: number } | null;
+    if (!parsed || typeof parsed.savedAt !== "number" || !parsed.form || typeof parsed.form !== "object") return null;
+    return { form: parsed.form, savedAt: parsed.savedAt };
+  } catch {
+    return null;
+  }
+}
+
+export function clearCourseDraft(storage: StorageLike | null, key: string): void {
+  try {
+    storage?.removeItem(key);
+  } catch {
+    /* ignore */
+  }
 }

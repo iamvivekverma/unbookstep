@@ -455,7 +455,7 @@ export default function CourseViewer({
             </div>
 
             <ol className="cv-list">
-              {course.videos.map((v) => {
+              {course.videos.map((v, index) => {
                 const isActive = v.id === activeVideo.id;
                 const isDone = !!progress[v.id];
                 const duration = formatDuration(v.durationSecs);
@@ -477,7 +477,7 @@ export default function CourseViewer({
                       aria-current={isActive ? "true" : undefined}
                       title={v.title}
                     >
-                      <span className="cv-num">{String(v.order).padStart(2, "0")}</span>
+                      <span className="cv-num">{String(index + 1).padStart(2, "0")}</span>
                       <span className="cv-name">{v.title}</span>
                       {duration ? <span className="cv-dur">{duration}</span> : null}
                     </button>
@@ -545,7 +545,7 @@ export default function CourseViewer({
                   <YouTubeEmbed key={activeVideo.youtubeId} videoId={activeVideo.youtubeId ?? ""} title={activeVideo.title} />
                 </div>
                 <div className="cv-lesson-head">
-                  <span className="cv-kicker">Lesson {String(activeVideo.order).padStart(2, "0")}</span>
+                  <span className="cv-kicker">Lesson {String(activeIndex + 1).padStart(2, "0")}</span>
                   <h2>{activeVideo.title}</h2>
                   {activeVideo.description ? <p>{activeVideo.description}</p> : null}
                 </div>

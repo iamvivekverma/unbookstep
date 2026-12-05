@@ -77,6 +77,9 @@ export default function MarkdownEditor({ value, onChange, title, onSave, placeho
   const [view, setView] = useState<View>("write");
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const [libraryItems, setLibraryItems] = useState<Array<{ id: string; path: string; byteLength: number; originalName: string }>>([]);
   const deferred = useDeferredValue(value);
   const groupId = useId();
 
@@ -156,15 +159,36 @@ export default function MarkdownEditor({ value, onChange, title, onSave, placeho
       const selectedAlt = current.value.slice(current.start, current.end).trim();
       const fallbackAlt = file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim() || "Lesson diagram";
       const alt = selectedAlt || fallbackAlt;
-      const url = `${apiClient.baseUrl}${uploaded.path}`;
-      const snippet = `![${alt}](${url})`;
+      const snippet = `![${alt}](${uploaded.path})`;
       const nextValue = current.value.slice(0, current.start) + snippet + current.value.slice(current.end);
       const nextPos = current.start + snippet.length;
       apply({ value: nextValue, start: nextPos, end: nextPos });
+      if (libraryOpen) void refreshLibrary();
     } catch (error) {
       setUploadError(error instanceof ApiClientError ? error.message : "Could not upload image. Please try again.");
     } finally {
       setUploadingImage(false);
+    }
+  }
+
+  async function refreshLibrary() {
+    setLibraryLoading(true);
+    try {
+      const res = await apiClient.request<{ items: Array<{ id: string; path: string; byteLength: number; originalName: string }> }>("/media/images");
+      setLibraryItems(res.items ?? []);
+    } catch {
+      setUploadError("Could not load uploaded images.");
+    } finally {
+      setLibraryLoading(false);
+    }
+  }
+
+  async function deleteUploadedImage(imageId: string) {
+    try {
+      await apiClient.request(`/media/images/${imageId}`, { method: "DELETE" });
+      setLibraryItems((prev) => prev.filter((item) => item.id !== imageId));
+    } catch (error) {
+      setUploadError(error instanceof ApiClientError ? error.message : "Could not remove image.");
     }
   }
 
@@ -205,7 +229,7 @@ export default function MarkdownEditor({ value, onChange, title, onSave, placeho
                 key={tool.id}
                 type="button"
                 className="studio-tool"
-                title={tool.id === "image" ? "Upload diagram or image (Shift+Click to insert /images/ path)" : tool.title}
+                title={tool.id === "image" ? "Upload diagram or image (Shift+Click to insert markdown template)" : tool.title}
                 aria-label={tool.label}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={(event) => {
@@ -222,6 +246,20 @@ export default function MarkdownEditor({ value, onChange, title, onSave, placeho
             ))}
           </div>
         ))}
+        <div className="studio-tool-group">
+          <button
+            type="button"
+            className="studio-tool"
+            title="Manage uploaded images"
+            onClick={() => {
+              const next = !libraryOpen;
+              setLibraryOpen(next);
+              if (next) void refreshLibrary();
+            }}
+          >
+            {libraryOpen ? "Hide uploads" : "My uploads"}
+          </button>
+        </div>
         <div className="studio-tool-group">
           <select
             className="studio-tool studio-tool-select"
@@ -263,6 +301,51 @@ export default function MarkdownEditor({ value, onChange, title, onSave, placeho
         <p className="studio-error" role="alert" style={{ marginBottom: 10 }}>
           {uploadError}
         </p>
+      ) : null}
+      {libraryOpen ? (
+        <div className="mb-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 text-xs">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <strong className="text-ink">Uploaded images ({libraryItems.length})</strong>
+            <button type="button" className="studio-link" onClick={() => setLibraryOpen(false)}>
+              Close
+            </button>
+          </div>
+          {libraryLoading ? (
+            <p className="text-muted">Loading uploads…</p>
+          ) : libraryItems.length === 0 ? (
+            <p className="text-muted">No uploaded images yet. Click Image in the toolbar to upload one.</p>
+          ) : (
+            <ul className="space-y-1.5 max-h-44 overflow-y-auto">
+              {libraryItems.map((item) => (
+                <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg border border-[var(--line-soft)] px-2.5 py-1.5">
+                  <span className="truncate text-ink" title={item.originalName}>
+                    {item.originalName} ({Math.max(1, Math.round(item.byteLength / 1024))} KB)
+                  </span>
+                  <span className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      className="studio-link"
+                      onClick={() => {
+                        const cur = state();
+                        const snip = `![${item.originalName.replace(/\.[^.]+$/, "")}](${item.path})`;
+                        apply({
+                          value: cur.value.slice(0, cur.start) + snip + cur.value.slice(cur.end),
+                          start: cur.start + snip.length,
+                          end: cur.start + snip.length,
+                        });
+                      }}
+                    >
+                      Insert
+                    </button>
+                    <button type="button" className="studio-link text-danger" onClick={() => void deleteUploadedImage(item.id)}>
+                      Delete
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       ) : null}
 
       <div className="studio-panes">

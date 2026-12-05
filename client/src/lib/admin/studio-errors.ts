@@ -6,6 +6,12 @@ import { ApiClientError } from "@/api/client";
  */
 export function studioMessage(error: unknown): string {
   if (!(error instanceof ApiClientError)) return "We couldn't reach the server. Check your connection and try again.";
-  if (error.detail.code === "VALIDATION_ERROR") return error.detail.fields?.[0]?.message ?? error.detail.message;
+  if (error.detail.code === "VALIDATION_ERROR") {
+    const first = error.detail.fields?.[0];
+    if (first?.message) {
+      return first.path ? `${first.path}: ${first.message}` : first.message;
+    }
+    return error.detail.message;
+  }
   return error.detail.message ?? "Something went wrong. Please try again.";
 }
