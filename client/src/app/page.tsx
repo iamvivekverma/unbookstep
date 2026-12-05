@@ -12,6 +12,10 @@ import { GITHUB_URL } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
+export const metadata = {
+  alternates: { canonical: "/" },
+};
+
 export default async function Home() {
   const [courses, mentors, posts] = await Promise.all([
     listCourses(),

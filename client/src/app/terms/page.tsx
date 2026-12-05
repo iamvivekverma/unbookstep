@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Terms of Service",
   description: "Terms governing use of the Un BookStep learning platform and mentorship community.",
+  alternates: { canonical: "/terms" },
 };
 
 export default function TermsPage() {

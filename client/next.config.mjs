@@ -31,6 +31,19 @@ const nextConfig = {
   outputFileTracingRoot: projectRoot,
   poweredByHeader: false,
   reactStrictMode: true,
+  // Emit full metadata (<title>, description, canonical, robots, favicons) inside <head> immediately
+  // rather than streaming inside <body>, so Googlebot and first-wave HTML crawlers always see it.
+  htmlLimitedBots: /.*/,
+  async redirects() {
+    return [
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "www.unbookstep.space" }],
+        destination: "https://unbookstep.space/:path*",
+        permanent: true,
+      },
+    ];
+  },
   async rewrites() {
     return [
       {

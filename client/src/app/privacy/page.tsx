@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description: "Learn how Un BookStep collects, uses, and safeguards your personal and learning data.",
+  alternates: { canonical: "/privacy" },
 };
 
 export default function PrivacyPage() {

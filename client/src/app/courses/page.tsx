@@ -4,6 +4,7 @@ import CourseCatalog from "@/components/CourseCatalog";
 
 export const metadata = {
   title: "Courses",
+  alternates: { canonical: "/courses" },
 };
 
 export const dynamic = "force-dynamic";

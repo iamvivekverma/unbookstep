@@ -4,6 +4,7 @@ import Reviews from "@/components/Reviews";
 
 export const metadata = {
   title: "Contribute",
+  alternates: { canonical: "/contribute" },
 };
 
 export default function ContributePage() {

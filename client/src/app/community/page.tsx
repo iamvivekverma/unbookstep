@@ -2,6 +2,7 @@ import CommunityList from "@/components/CommunityList";
 
 export const metadata = {
   title: "Community",
+  alternates: { canonical: "/community" },
 };
 
 export default function CommunityPage() {

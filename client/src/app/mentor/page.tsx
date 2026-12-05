@@ -44,6 +44,7 @@ export const dynamic = "force-dynamic";
 export const metadata = {
   title: "Technical Mentors",
   description: "Meet the mentors teaching on Un BookStep, or apply to publish your own course.",
+  alternates: { canonical: "/mentor" },
 };
 
 export default async function MentorsPage() {

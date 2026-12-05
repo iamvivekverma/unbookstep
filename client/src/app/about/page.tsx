@@ -5,6 +5,7 @@ import { Play } from "@/components/Icons";
 export const metadata = {
   title: "About",
   description: "The story and philosophy behind Un BookStep.",
+  alternates: { canonical: "/about" },
 };
 
 export default function AboutPage() {
